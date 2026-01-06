@@ -16,7 +16,9 @@ import {
   CheckCircle2,
   BookOpen,
   AlertTriangle,
-  Users
+  Users,
+  Eye,
+  MapPin
 } from 'lucide-react';
 import {
   getStudents,
@@ -94,6 +96,7 @@ const StudentsList: React.FC = () => {
   const [editModal, setEditModal] = useState<{ open: boolean; subject: StudentSubject | null }>({ open: false, subject: null });
   const [payModal, setPayModal] = useState<{ open: boolean; subjects: StudentSubject[]; title: string }>({ open: false, subjects: [], title: '' });
   const [editStudentModal, setEditStudentModal] = useState<{ open: boolean; student: Student | null }>({ open: false, student: null });
+  const [viewStudentModal, setViewStudentModal] = useState<{ open: boolean; student: Student | null }>({ open: false, student: null });
   const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; studentId: string | null; studentName: string }>({ open: false, studentId: null, studentName: '' });
 
   const fetchData = async () => {
@@ -365,6 +368,13 @@ const StudentsList: React.FC = () => {
                         <Wallet size={20} />
                       </button>
                       <button
+                        onClick={() => setViewStudentModal({ open: true, student: s })}
+                        className="p-2 text-gray-300 hover:text-najmPurple hover:bg-najmPurple/5 rounded-xl transition-colors"
+                        title="عرض تفاصيل الطالب"
+                      >
+                        <Eye size={20} />
+                      </button>
+                      <button
                         onClick={() => setEditStudentModal({ open: true, student: s })}
                         className="p-2 text-gray-300 hover:text-najmPurple hover:bg-najmPurple/5 rounded-xl transition-colors"
                         title="تعديل بيانات الطالب"
@@ -432,6 +442,13 @@ const StudentsList: React.FC = () => {
           title={payModal.title}
           onClose={() => setPayModal({ open: false, subjects: [], title: '' })}
           onSave={fetchData}
+        />
+      )}
+
+      {viewStudentModal.open && viewStudentModal.student && (
+        <StudentDetailsModal
+          student={viewStudentModal.student}
+          onClose={() => setViewStudentModal({ open: false, student: null })}
         />
       )}
     </div>
@@ -730,6 +747,210 @@ export const EditStudentModal: React.FC<{
           </div>
           <button onClick={handleSave} disabled={loading} className="w-full py-4 bg-najmPurple text-white rounded-2xl font-black shadow-xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 transition-all">
             {loading ? <div className="w-6 h-6 border-4 border-white border-t-transparent rounded-full animate-spin"></div> : <><Save size={20} /> حفظ التغييرات</>}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const StudentDetailsModal: React.FC<{
+  student: Student;
+  onClose: () => void;
+}> = ({ student, onClose }) => {
+  return (
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-md z-[200] flex items-center justify-center p-4">
+      <div className="bg-white w-full max-w-4xl rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300 max-h-[90vh] flex flex-col">
+        {/* Header */}
+        <div className="bg-najmPurple p-8 text-white relative flex-shrink-0">
+          <div className="flex items-center gap-6">
+            <div className="w-20 h-20 rounded-3xl bg-white/20 text-white flex items-center justify-center font-black text-3xl shadow-inner border border-white/10">
+              {student.full_name ? student.full_name[0] : '?'}
+            </div>
+            <div>
+              <h2 className="text-3xl font-black">{student.full_name}</h2>
+              <div className="flex gap-4 mt-2">
+                <span className="text-white/60 font-bold text-sm uppercase tracking-widest">ID: {student.id.slice(-8)}</span>
+                <span className="bg-white/20 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-white/10">ملف الطالب</span>
+              </div>
+            </div>
+          </div>
+          <button onClick={onClose} className="absolute top-8 left-8 p-3 hover:bg-white/10 rounded-2xl transition-all group">
+            <X size={24} className="group-hover:rotate-90 transition-transform duration-300" />
+          </button>
+        </div>
+
+        {/* Content */}
+        <div className="p-8 overflow-y-auto custom-scrollbar flex-1">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+            {/* Sidebar: Personal Info */}
+            <div className="lg:col-span-1 space-y-6">
+              <div className="bg-gray-50/50 rounded-3xl p-6 border border-gray-100 space-y-6">
+                <h3 className="text-sm font-black text-najmPurple uppercase tracking-wider flex items-center gap-2">
+                  <AlertCircle size={16} /> المعلومات الشخصية
+                </h3>
+
+                <div className="space-y-4">
+                  <div className="flex items-center gap-4 group">
+                    <div className="p-3 bg-white rounded-xl shadow-sm text-gray-400 group-hover:text-najmPurple transition-colors border border-gray-100">
+                      <Phone size={18} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black text-gray-400 uppercase">رقم الهاتف</p>
+                      <p className="font-bold text-gray-800" dir="ltr">{student.phone}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 group">
+                    <div className="p-3 bg-white rounded-xl shadow-sm text-gray-400 group-hover:text-najmPurple transition-colors border border-gray-100">
+                      <MapPin size={18} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black text-gray-400 uppercase">العنوان</p>
+                      <p className="font-bold text-gray-800">{student.address || 'غير محدد'}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 group">
+                    <div className="p-3 bg-white rounded-xl shadow-sm text-gray-400 group-hover:text-najmPurple transition-colors border border-gray-100">
+                      <Calendar size={18} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black text-gray-400 uppercase">تاريخ الازدياد</p>
+                      <p className="font-bold text-gray-800">{student.birth_date || 'غير محدد'}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 group">
+                    <div className="p-3 bg-white rounded-xl shadow-sm text-gray-400 group-hover:text-najmPurple transition-colors border border-gray-100">
+                      <Users size={18} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black text-gray-400 uppercase">مكان الازدياد</p>
+                      <p className="font-bold text-gray-800">{student.birth_place || 'غير محدد'}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Financial Quick View */}
+              <div className="bg-najmOrange/5 rounded-3xl p-6 border border-najmOrange/10">
+                <h3 className="text-sm font-black text-najmOrange uppercase tracking-wider flex items-center gap-2 mb-4">
+                  <Wallet size={16} /> ملخص مالي
+                </h3>
+                {(() => {
+                  const unpaidSubs = student.subjects?.filter(sub => sub.payment_status !== 'PAID') || [];
+                  const totalDebt = unpaidSubs.reduce((acc, sub) => acc + (sub.total_amount - (sub.discount_amount || 0) - sub.paid_amount), 0);
+
+                  return (
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-end">
+                        <span className="text-[10px] font-black text-gray-500 uppercase">إجمالي المستحقات</span>
+                        <span className={`text-2xl font-black ${totalDebt > 0 ? 'text-danger' : 'text-success'}`}>
+                          {totalDebt.toLocaleString()} دج
+                        </span>
+                      </div>
+                      <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${totalDebt > 0 ? 'bg-danger/50' : 'bg-success/50'}`}
+                          style={{ width: totalDebt > 0 ? '100%' : '0%' }}
+                        />
+                      </div>
+                      <p className="text-[10px] text-gray-400 font-bold text-center italic">
+                        {totalDebt > 0 ? `هناك ${unpaidSubs.length} مواد تتطلب التسديد` : 'جميع المستحقات المالية مسددة'}
+                      </p>
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Main Area: Registered Subjects */}
+            <div className="lg:col-span-2 space-y-6">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-black text-gray-800 flex items-center gap-3">
+                  <BookOpen size={20} className="text-najmPurple" /> المواد المسجلة
+                  <span className="px-2.5 py-1 bg-najmPurple/10 text-najmPurple rounded-lg text-xs font-black">
+                    {student.subjects?.length || 0}
+                  </span>
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {student.subjects && student.subjects.length > 0 ? (
+                  student.subjects.map(sub => {
+                    const isSupport = sub.registration_type === 'SUPPORT_LESSONS';
+                    const progress = (sub.monthly_sessions_used / sub.monthly_sessions_limit) * 100;
+                    const debt = sub.total_amount - (sub.discount_amount || 0) - sub.paid_amount;
+
+                    return (
+                      <div key={sub.id} className="bg-white border border-gray-100 rounded-3xl p-5 shadow-sm hover:shadow-md transition-shadow group">
+                        <div className="flex justify-between items-start mb-4">
+                          <div className="flex items-center gap-3">
+                            <div className={`p-2.5 rounded-2xl ${isSupport ? 'bg-najmPurple/10 text-najmPurple' : 'bg-najmOrange/10 text-najmOrange'}`}>
+                              {isSupport ? <GraduationCap size={20} /> : <Languages size={20} />}
+                            </div>
+                            <div>
+                              <h4 className="font-black text-gray-800 tracking-tight leading-none">{sub.subject_name}</h4>
+                              <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase">
+                                {isSupport ? `${sub.phase} - ${sub.school_year}` : `${sub.language} - ${sub.level}`}
+                              </p>
+                            </div>
+                          </div>
+                          <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${sub.payment_status === 'PAID' ? 'bg-success/10 text-success' :
+                            sub.payment_status === 'PARTIAL' ? 'bg-najmOrange/10 text-najmOrange' : 'bg-danger/10 text-danger'
+                            }`}>
+                            {sub.payment_status === 'PAID' ? 'خالص' : sub.payment_status === 'PARTIAL' ? 'جزء' : 'غير خالص'}
+                          </span>
+                        </div>
+
+                        <div className="space-y-4">
+                          <div className="flex justify-between text-[11px] font-black">
+                            <span className="text-gray-400 uppercase tracking-widest">الأستاذ:</span>
+                            <span className="text-gray-800">{sub.teacher?.full_name || 'غير محدد'}</span>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="flex justify-between text-[10px] font-black">
+                              <span className="text-gray-400 uppercase tracking-widest">استهلاك الحصص:</span>
+                              <span className="text-gray-800">{sub.monthly_sessions_used} / {sub.monthly_sessions_limit}</span>
+                            </div>
+                            <div className="h-1.5 bg-gray-50 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full transition-all duration-1000 ${progress >= 100 ? 'bg-danger' : 'bg-najmPurple'}`}
+                                style={{ width: `${Math.min(progress, 100)}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="pt-3 border-t border-gray-50 flex justify-between items-center text-[10px] font-black">
+                            <span className="text-gray-400 uppercase tracking-widest">المستحق:</span>
+                            <span className={debt > 0 ? 'text-danger' : 'text-success'}>
+                              {debt.toLocaleString()} دج
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="col-span-2 py-12 text-center bg-gray-50/50 rounded-[2rem] border border-dashed border-gray-200">
+                    <p className="text-gray-400 font-bold">لا يوجد مواد مسجلة لهذا الطالب</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="p-8 bg-gray-50/80 border-t border-gray-100 flex justify-end flex-shrink-0">
+          <button
+            onClick={onClose}
+            className="px-10 py-4 bg-white text-gray-500 rounded-2xl font-black shadow-sm hover:bg-gray-100 hover:text-gray-700 transition-all border border-gray-200 block"
+          >
+            إغلاق النافذة
           </button>
         </div>
       </div>
