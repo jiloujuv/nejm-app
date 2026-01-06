@@ -1,0 +1,346 @@
+import React, { useState, useEffect } from 'react';
+import {
+    Coins,
+    TrendingUp,
+    TrendingDown,
+    Plus,
+    Minus,
+    Search,
+    Calendar,
+    ArrowUpRight,
+    ArrowDownLeft,
+    AlertCircle,
+    User,
+    ClipboardList,
+    DollarSign,
+    Filter,
+    Pencil,
+    Trash2
+} from 'lucide-react';
+import {
+    getCashTransactions,
+    createCashTransaction,
+    updateCashTransaction,
+    deleteCashTransaction,
+    getStaff
+} from '../services/supabaseServices';
+import { CashTransaction, Staff } from '../types';
+
+const StaffCashRegistry: React.FC = () => {
+    const [transactions, setTransactions] = useState<CashTransaction[]>([]);
+    const [staff, setStaff] = useState<Staff[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [typeFilter, setTypeFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [showModal, setShowModal] = useState<{ show: boolean, type: 'IN' | 'OUT' }>({ show: false, type: 'IN' });
+    const [newTransaction, setNewTransaction] = useState({
+        staff_id: '',
+        amount: 0,
+        purpose: '',
+        transaction_date: new Date().toISOString().slice(0, 10)
+    });
+
+    const fetchData = async () => {
+        setLoading(true);
+        try {
+            const [trxData, staffData] = await Promise.all([
+                getCashTransactions(),
+                getStaff()
+            ]);
+            setTransactions(trxData);
+            setStaff(staffData.filter(s => s.is_active));
+        } catch (err) {
+            console.error(err);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchData();
+    }, []);
+
+    const handleCreate = async (e: React.FormEvent) => {
+        e.preventDefault();
+        try {
+            if (editingId) {
+                await updateCashTransaction(editingId, {
+                    ...newTransaction,
+                    type: showModal.type
+                });
+                alert('تم تعديل العملية بنجاح ✅');
+            } else {
+                await createCashTransaction({
+                    ...newTransaction,
+                    type: showModal.type
+                });
+                alert('تم تسجيل العملية بنجاح ✅');
+            }
+            setShowModal({ show: false, type: 'IN' });
+            setEditingId(null);
+            setNewTransaction({
+                staff_id: '',
+                amount: 0,
+                purpose: '',
+                transaction_date: new Date().toISOString().slice(0, 10)
+            });
+            fetchData();
+        } catch (err: any) {
+            console.error(err);
+            alert(`فشل العملية: ${err.message}`);
+        }
+    };
+
+    const handleEdit = (t: CashTransaction) => {
+        setEditingId(t.id);
+        setShowModal({ show: true, type: t.type });
+        setNewTransaction({
+            staff_id: t.staff_id,
+            amount: t.amount,
+            purpose: t.purpose,
+            transaction_date: t.transaction_date
+        });
+    };
+
+    const handleDelete = async (id: string) => {
+        if (!window.confirm('هل أنت متأكد من حذف هذه العملية؟')) return;
+        try {
+            await deleteCashTransaction(id);
+            alert('تم حذف العملية بنجاح');
+            fetchData();
+        } catch (err: any) {
+            console.error(err);
+            alert('فشل الحذف');
+        }
+    };
+
+    const filtered = transactions.filter(t => {
+        const matchesSearch = t.purpose.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            t.staff?.full_name.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesType = typeFilter === 'ALL' || t.type === typeFilter;
+        return matchesSearch && matchesType;
+    });
+
+    return (
+        <div className="space-y-6 animate-in fade-in duration-500 pb-20 text-right" dir="rtl">
+            {/* Header */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white p-6 md:p-8 rounded-[2rem] shadow-sm border border-gray-100">
+                <div className="flex items-center gap-4">
+                    <div className="w-14 h-14 bg-najmPurple rounded-2xl flex items-center justify-center text-white shadow-lg shadow-najmPurple/20">
+                        <Coins size={28} />
+                    </div>
+                    <div>
+                        <h1 className="text-2xl font-black text-gray-800 tracking-tight">سجل المداخيل والمخارج اليومي</h1>
+                        <p className="text-gray-400 text-sm font-bold">تسجيل سريع ومبسط لكافة العمليات المالية اليومية</p>
+                    </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                    <button
+                        onClick={() => setShowModal({ show: true, type: 'IN' })}
+                        className="flex items-center gap-2 bg-success text-white px-5 py-3 rounded-2xl font-black hover:shadow-lg hover:shadow-success/20 transition-all active:scale-95 text-sm"
+                    >
+                        <Plus size={18} />
+                        إضافة مدخول
+                    </button>
+                    <button
+                        onClick={() => setShowModal({ show: true, type: 'OUT' })}
+                        className="flex items-center gap-2 bg-danger text-white px-5 py-3 rounded-2xl font-black hover:shadow-lg hover:shadow-danger/20 transition-all active:scale-95 text-sm"
+                    >
+                        <Minus size={18} />
+                        إضافة مخرج
+                    </button>
+                </div>
+            </div>
+
+            {/* Transactions Table */}
+            <div className="bg-white rounded-[2rem] shadow-sm border border-gray-100 overflow-hidden">
+                <div className="p-6 md:p-8 border-b border-gray-50 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="relative flex-1 max-w-md">
+                        <Search size={20} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                        <input
+                            type="text"
+                            placeholder="ابحث بالاسم أو الغرض..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="w-full pr-12 pl-4 py-3 bg-gray-50 border border-transparent rounded-2xl font-black text-gray-700 outline-none focus:bg-white focus:border-najmPurple/20 transition-all text-sm"
+                        />
+                    </div>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0">
+                        <button
+                            onClick={() => setTypeFilter('ALL')}
+                            className={`px-4 py-2 rounded-xl text-xs font-black transition-all whitespace-nowrap ${typeFilter === 'ALL' ? 'bg-najmPurple text-white' : 'bg-gray-50 text-gray-400 hover:bg-gray-100'}`}
+                        >
+                            الكل
+                        </button>
+                        <button
+                            onClick={() => setTypeFilter('IN')}
+                            className={`px-4 py-2 rounded-xl text-xs font-black transition-all whitespace-nowrap ${typeFilter === 'IN' ? 'bg-success text-white' : 'bg-success/5 text-success hover:bg-success/10'}`}
+                        >
+                            المداخيل فقط
+                        </button>
+                        <button
+                            onClick={() => setTypeFilter('OUT')}
+                            className={`px-4 py-2 rounded-xl text-xs font-black transition-all whitespace-nowrap ${typeFilter === 'OUT' ? 'bg-danger text-white' : 'bg-danger/5 text-danger hover:bg-danger/10'}`}
+                        >
+                            المخارج فقط
+                        </button>
+                    </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                    <table className="w-full text-right border-collapse">
+                        <thead>
+                            <tr className="bg-gray-50/50">
+                                <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">النوع</th>
+                                <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">العامل المسؤول</th>
+                                <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">الغرض / البيان</th>
+                                <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50 text-center">المبلغ</th>
+                                <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50 text-center">التاريخ</th>
+                                <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50 text-center">إجراءات</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-50">
+                            {loading ? (
+                                <tr>
+                                    <td colSpan={5} className="py-20 text-center">
+                                        <div className="w-10 h-10 border-4 border-najmPurple border-t-transparent rounded-full animate-spin mx-auto"></div>
+                                    </td>
+                                </tr>
+                            ) : filtered.length === 0 ? (
+                                <tr>
+                                    <td colSpan={5} className="py-20 text-center">
+                                        <AlertCircle size={40} className="mx-auto text-gray-200 mb-3" />
+                                        <p className="text-gray-400 font-black">لا توجد عمليات مسجلة</p>
+                                    </td>
+                                </tr>
+                            ) : (
+                                filtered.map((t) => (
+                                    <tr key={t.id} className="hover:bg-gray-50/50 transition-colors group">
+                                        <td className="px-8 py-5">
+                                            <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[10px] font-black ${t.type === 'IN' ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
+                                                {t.type === 'IN' ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                                                {t.type === 'IN' ? 'مدخول' : 'مخرج'}
+                                            </div>
+                                        </td>
+                                        <td className="px-8 py-5">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-8 h-8 bg-gray-50 rounded-lg flex items-center justify-center text-gray-400">
+                                                    <User size={14} />
+                                                </div>
+                                                <span className="font-bold text-sm text-gray-700">{t.staff?.full_name || 'عام غير معروف'}</span>
+                                            </div>
+                                        </td>
+                                        <td className="px-8 py-5">
+                                            <span className="font-black text-sm text-gray-800">{t.purpose}</span>
+                                        </td>
+                                        <td className="px-8 py-5 text-center">
+                                            <span className={`font-black text-sm ${t.type === 'IN' ? 'text-success' : 'text-danger'}`}>
+                                                {t.type === 'IN' ? '+' : '-'}{t.amount.toLocaleString()} دج
+                                            </span>
+                                        </td>
+                                        <td className="px-8 py-5 text-center font-bold text-xs text-gray-400">
+                                            {t.transaction_date}
+                                        </td>
+                                        <td className="px-8 py-5">
+                                            <div className="flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                <button onClick={() => handleEdit(t)} title="تعديل" className="p-2 bg-najmPurple/10 text-najmPurple rounded-lg hover:bg-najmPurple hover:text-white transition-all"><Pencil size={14} /></button>
+                                                <button onClick={() => handleDelete(t.id)} title="حذف" className="p-2 bg-danger/10 text-danger rounded-lg hover:bg-danger hover:text-white transition-all"><Trash2 size={14} /></button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {/* Modal */}
+            {showModal.show && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-md z-50 flex items-center justify-center p-4">
+                    <div className="bg-white w-full max-w-md rounded-[2.5rem] p-10 animate-in zoom-in duration-300">
+                        <div className="flex items-center gap-4 mb-8">
+                            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${showModal.type === 'IN' ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
+                                {showModal.type === 'IN' ? <Plus size={24} /> : <Minus size={24} />}
+                            </div>
+                            <h2 className="text-2xl font-black text-gray-800 tracking-tight">{editingId ? 'تعديل العملية' : `إضافة ${showModal.type === 'IN' ? 'مدخول' : 'مخرج'} جديد`}</h2>
+                        </div>
+
+                        <form onSubmit={handleCreate} className="space-y-6">
+                            <div className="space-y-2">
+                                <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">العامل المسؤول</label>
+                                <select
+                                    required
+                                    value={newTransaction.staff_id}
+                                    onChange={e => setNewTransaction({ ...newTransaction, staff_id: e.target.value })}
+                                    className="w-full px-6 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 focus:ring-4 focus:ring-najmPurple/5 font-black text-gray-700 transition-all appearance-none"
+                                >
+                                    <option value="">اختر العامل...</option>
+                                    {staff.map(s => (
+                                        <option key={s.id} value={s.id}>{s.full_name}</option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">المبلغ (دج)</label>
+                                <input
+                                    required
+                                    type="number"
+                                    min="1"
+                                    value={newTransaction.amount || ''}
+                                    onChange={e => setNewTransaction({ ...newTransaction, amount: Number(e.target.value) })}
+                                    className="w-full px-6 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 focus:ring-4 focus:ring-najmPurple/5 font-black text-gray-700 transition-all"
+                                    placeholder="0"
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">الغرض / البيان</label>
+                                <input
+                                    required
+                                    type="text"
+                                    value={newTransaction.purpose}
+                                    onChange={e => setNewTransaction({ ...newTransaction, purpose: e.target.value })}
+                                    className="w-full px-6 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 focus:ring-4 focus:ring-najmPurple/5 font-black text-gray-700 transition-all"
+                                    placeholder="مثلاً: دفع أقساط الطالب..."
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">تاريخ العملية</label>
+                                <input
+                                    required
+                                    type="date"
+                                    value={newTransaction.transaction_date}
+                                    onChange={e => setNewTransaction({ ...newTransaction, transaction_date: e.target.value })}
+                                    className="w-full px-6 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 focus:ring-4 focus:ring-najmPurple/5 font-black text-gray-700 transition-all"
+                                />
+                            </div>
+
+                            <div className="flex gap-4 pt-4">
+                                <button
+                                    type="submit"
+                                    className={`flex-1 py-4 rounded-[1.25rem] font-black text-white hover:shadow-xl transition-all active:scale-95 ${showModal.type === 'IN' ? 'bg-success hover:shadow-success/20' : 'bg-danger hover:shadow-danger/20'}`}
+                                >
+                                    {editingId ? 'حفظ التعديلات' : 'حفظ العملية'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => { setShowModal({ show: false, type: 'IN' }); setEditingId(null); setNewTransaction({ staff_id: '', amount: 0, purpose: '', transaction_date: new Date().toISOString().slice(0, 10) }); }}
+                                    className="flex-1 bg-gray-100 text-gray-400 py-4 rounded-[1.25rem] font-black hover:bg-gray-200 transition-all"
+                                >
+                                    إلغاء
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default StaffCashRegistry;

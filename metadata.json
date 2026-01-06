@@ -1,0 +1,5 @@
+{
+  "name": "Najm School Manager",
+  "description": "A comprehensive school and tutoring center management system with student registration, attendance tracking, payments, and a Google Calendar-style schedule.",
+  "requestFramePermissions": []
+}
