@@ -26,9 +26,10 @@ import {
   updateStudentSubject,
   updateStudent,
   markPaymentAsPaid,
-  getTeachers
+  getTeachers,
+  getStaff
 } from '../services/supabaseServices';
-import { Student, StudentSubject, Teacher, ACADEMIC_MAP, PHASE_SUBJECTS, SUPPORT_SUBJECTS, CONVERSATION_LANGUAGES, CONVERSATION_LEVELS, Phase, Level, ConversationGroup, Language } from '../types';
+import { Student, StudentSubject, Teacher, Staff, ACADEMIC_MAP, PHASE_SUBJECTS, SUPPORT_SUBJECTS, CONVERSATION_LANGUAGES, CONVERSATION_LEVELS, Phase, Level, ConversationGroup, Language } from '../types';
 
 const SubjectCard: React.FC<{
   sub: StudentSubject;
@@ -578,8 +579,19 @@ const QuickPayModal: React.FC<{
     paid_amount: totalRemaining
   });
   const [loading, setLoading] = useState(false);
+  const [staff, setStaff] = useState<Staff[]>([]);
+  const [selectedStaffId, setSelectedStaffId] = useState<string>('');
+
+  useEffect(() => {
+    getStaff().then(data => setStaff(data.filter(s => s.is_active)));
+  }, []);
 
   const handlePay = async () => {
+    if (!selectedStaffId) {
+      alert('يرجى اختيار الموظف المستلم للمبلغ أولاً');
+      return;
+    }
+
     setLoading(true);
     try {
       let remainingToPay = paymentData.paid_amount;
@@ -596,7 +608,7 @@ const QuickPayModal: React.FC<{
 
         const amountForThisSub = Math.min(remainingToPay, subDebt > 0 ? subDebt : (sub.total_amount - (sub.discount_amount || 0)));
 
-        const result = await markPaymentAsPaid(sub.id, amountForThisSub, 'SYSTEM', undefined);
+        const result = await markPaymentAsPaid(sub.id, amountForThisSub, selectedStaffId, undefined);
         if (!result.success) {
           console.error(`Failed to pay for ${sub.subject_name}:`, result.error);
         }
@@ -635,39 +647,56 @@ const QuickPayModal: React.FC<{
             </button>
           </div>
 
-          {subjects.some(s => (s.discount_amount || 0) > 0) && (
-            <div className="p-4 bg-najmPurple/5 rounded-2xl border border-najmPurple/10 space-y-2">
-              <div className="flex justify-between text-xs font-bold text-gray-500">
-                <span>إجمالي السعر الأصلي:</span>
-                <span>{subjects.reduce((sum, s) => sum + s.total_amount, 0)} دج</span>
-              </div>
-              <div className="flex justify-between text-xs font-black text-danger">
-                <span>إجمالي التخفيضات:</span>
-                <span>-{subjects.reduce((sum, s) => sum + (s.discount_amount || 0), 0)} دج</span>
-              </div>
-              <div className="pt-2 border-t border-najmPurple/10 flex justify-between text-sm font-black text-najmPurple">
-                <span>المطلوب بعد الخصم:</span>
-                <span>{totalRemaining} دج</span>
-              </div>
-            </div>
-          )}
-
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-gray-400 uppercase">إجمالي المطلوب (د.ج)</label>
-                <input type="number" value={paymentData.total_amount} onChange={e => setPaymentData({ ...paymentData, total_amount: Number(e.target.value) })} className="w-full px-4 py-2 bg-gray-50 border rounded-xl font-black text-gray-800" />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-gray-400 uppercase">المبلغ المقبوض حالياً</label>
-                <input type="number" value={paymentData.paid_amount} onChange={e => setPaymentData({ ...paymentData, paid_amount: Number(e.target.value) })} className="w-full px-4 py-2 bg-gray-50 border rounded-xl font-black text-gray-800" />
-              </div>
+            <div className="space-y-1">
+              <label className="text-xs font-black text-gray-500 uppercase">الموظف المستلم للمبلغ</label>
+              <select
+                required
+                value={selectedStaffId}
+                onChange={e => setSelectedStaffId(e.target.value)}
+                className="w-full px-6 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 font-black text-gray-700 transition-all appearance-none"
+              >
+                <option value="">اختر الموظف...</option>
+                {staff.map(s => (
+                  <option key={s.id} value={s.id}>{s.full_name}</option>
+                ))}
+              </select>
             </div>
-            {paymentData.payment_status === 'UNPAID' && (
-              <div className="p-4 bg-danger/5 text-danger rounded-2xl border border-danger/20 text-xs font-bold text-center">
-                سيتم تسجيل مديونية بقيمة {paymentData.total_amount - paymentData.paid_amount} د.ج على الطالب.
+
+            {subjects.some(s => (s.discount_amount || 0) > 0) && (
+              <div className="p-4 bg-najmPurple/5 rounded-2xl border border-najmPurple/10 space-y-2">
+                <div className="flex justify-between text-xs font-bold text-gray-500">
+                  <span>إجمالي السعر الأصلي:</span>
+                  <span>{subjects.reduce((sum, s) => sum + s.total_amount, 0)} دج</span>
+                </div>
+                <div className="flex justify-between text-xs font-black text-danger">
+                  <span>إجمالي التخفيضات:</span>
+                  <span>-{subjects.reduce((sum, s) => sum + (s.discount_amount || 0), 0)} دج</span>
+                </div>
+                <div className="pt-2 border-t border-najmPurple/10 flex justify-between text-sm font-black text-najmPurple">
+                  <span>المطلوب بعد الخصم:</span>
+                  <span>{totalRemaining} دج</span>
+                </div>
               </div>
             )}
+
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-gray-400 uppercase">إجمالي المطلوب (د.ج)</label>
+                  <input type="number" value={paymentData.total_amount} onChange={e => setPaymentData({ ...paymentData, total_amount: Number(e.target.value) })} className="w-full px-4 py-2 bg-gray-50 border rounded-xl font-black text-gray-800" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-gray-400 uppercase">المبلغ المقبوض حالياً</label>
+                  <input type="number" value={paymentData.paid_amount} onChange={e => setPaymentData({ ...paymentData, paid_amount: Number(e.target.value) })} className="w-full px-4 py-2 bg-gray-50 border rounded-xl font-black text-gray-800" />
+                </div>
+              </div>
+              {paymentData.payment_status === 'UNPAID' && (
+                <div className="p-4 bg-danger/5 text-danger rounded-2xl border border-danger/20 text-xs font-bold text-center">
+                  سيتم تسجيل مديونية بقيمة {paymentData.total_amount - paymentData.paid_amount} د.ج على الطالب.
+                </div>
+              )}
+            </div>
           </div>
 
           <button onClick={handlePay} disabled={loading} className="w-full py-4 bg-success text-white rounded-2xl font-black shadow-xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 transition-all">
