@@ -23,6 +23,7 @@ import {
   StaffEarning,
   CashTransaction,
   CashSummary,
+  Phase,
 } from '../types';
 
 /**
@@ -181,6 +182,35 @@ export const getAttendanceByDate = async (date: string): Promise<Attendance[]> =
 
   if (error) throw new Error(error.message);
   return data || [];
+};
+
+export const getStudentAttendanceHistory = async (subId: string): Promise<Attendance[]> => {
+  const { data, error } = await supabase
+    .from('attendance')
+    .select('*')
+    .eq('student_subject_id', subId)
+    .order('attendance_date', { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return data || [];
+};
+
+export const updateAttendance = async (id: string, updates: Partial<Attendance>): Promise<boolean> => {
+  const { error } = await supabase.from('attendance').update(updates).eq('id', id);
+  if (error) throw new Error(error.message);
+
+  window.dispatchEvent(new CustomEvent('najm_attendance_update'));
+  window.dispatchEvent(new CustomEvent('najm_payment_update'));
+  return true;
+};
+
+export const deleteAttendance = async (id: string): Promise<boolean> => {
+  const { error } = await supabase.from('attendance').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+
+  window.dispatchEvent(new CustomEvent('najm_attendance_update'));
+  window.dispatchEvent(new CustomEvent('najm_payment_update'));
+  return true;
 };
 
 // --- Payments & Financials (Transactional RPC v5) ---
@@ -474,11 +504,20 @@ export const getSuggestedTeachers = async (params: {
 
 // --- Reporting ---
 
-export const getFinancialSummary = async (month?: string): Promise<FinancialSummary> => {
+export const getFinancialSummary = async (filters?: {
+  month?: string;
+  phase?: Phase;
+  subject_name?: string;
+  school_year?: string;
+}): Promise<FinancialSummary> => {
   try {
-    const { data: subjects, error } = await supabase
-      .from('student_subjects')
-      .select('*, student:students(*)');
+    let query = supabase.from('student_subjects').select('*, student:students(*)');
+
+    if (filters?.phase) query = query.eq('phase', filters.phase);
+    if (filters?.subject_name) query = query.eq('subject_name', filters.subject_name);
+    if (filters?.school_year) query = query.eq('school_year', filters.school_year);
+
+    const { data: subjects, error } = await query;
 
     if (error) throw error;
 

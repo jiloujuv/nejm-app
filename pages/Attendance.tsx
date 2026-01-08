@@ -20,11 +20,22 @@ import {
   UserCheck,
   UserX,
   CreditCard,
-  Hash
+  Hash,
+  Eye,
+  History as HistoryIcon,
+  TrendingUp,
+  X,
+  Info,
+  Trash2,
+  RotateCcw,
+  Plus
 } from 'lucide-react';
 import {
   getStudentSubjects,
-  saveAttendance
+  saveAttendance,
+  getStudentAttendanceHistory,
+  updateAttendance,
+  deleteAttendance
 } from '../services/supabaseServices';
 import {
   StudentSubject,
@@ -35,8 +46,235 @@ import {
   CONVERSATION_LANGUAGES,
   Level,
   Language,
-  RegistrationType
+  RegistrationType,
+  Attendance as AttendanceType
 } from '../types';
+
+// --- Modal Component ---
+const AttendanceDetailsModal: React.FC<{
+  isOpen: boolean;
+  onClose: () => void;
+  studentSubject: StudentSubject;
+  onDataChange?: () => void;
+}> = ({ isOpen, onClose, studentSubject, onDataChange }) => {
+  const [history, setHistory] = useState<AttendanceType[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+
+  // Manual Entry State
+  const [newRecordDate, setNewRecordDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newRecordStatus, setNewRecordStatus] = useState<'PRESENT' | 'ABSENT'>('PRESENT');
+
+  const fetchHistory = async () => {
+    setLoading(true);
+    try {
+      const data = await getStudentAttendanceHistory(studentSubject.id);
+      setHistory(data);
+    } catch (error) {
+      console.error("Failed to fetch attendance history", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchHistory();
+    }
+  }, [isOpen, studentSubject.id]);
+
+  const handleToggleStatus = async (record: AttendanceType) => {
+    setActionLoading(record.id);
+    try {
+      const newStatus = record.status === 'PRESENT' ? 'ABSENT' : 'PRESENT';
+      await updateAttendance(record.id, { status: newStatus });
+      await fetchHistory();
+      if (onDataChange) onDataChange();
+    } catch (error) {
+      alert("خطأ في تحديث الحالة");
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!window.confirm("هل أنت متأكد من حذف هذا السجل؟")) return;
+
+    setActionLoading(id);
+    try {
+      await deleteAttendance(id);
+      await fetchHistory();
+      if (onDataChange) onDataChange();
+    } catch (error) {
+      alert("خطأ في حذف السجل");
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleManualAdd = async () => {
+    if (!newRecordDate) {
+      alert("يرجى اختيار التاريخ");
+      return;
+    }
+
+    setActionLoading('manual-add');
+    try {
+      const result = await saveAttendance([{
+        student_subject_id: studentSubject.id,
+        attendance_date: newRecordDate,
+        status: newRecordStatus
+      }]);
+
+      if (result.success) {
+        await fetchHistory();
+        if (onDataChange) onDataChange();
+      } else {
+        alert("خطأ في إضافة الحصة: " + result.error);
+      }
+    } catch (error) {
+      alert("خطأ غير متوقع عند الإضافة");
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const presentCount = history.filter(h => h.status === 'PRESENT').length;
+  const absentCount = history.filter(h => h.status === 'ABSENT').length;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
+      <div className="bg-white w-full max-w-2xl rounded-[3rem] overflow-hidden shadow-2xl animate-in zoom-in-95 duration-300">
+        <div className="p-8 bg-najmPurple text-white flex justify-between items-center">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center">
+              <HistoryIcon size={24} />
+            </div>
+            <div>
+              <h2 className="text-xl font-black">{studentSubject.student?.full_name}</h2>
+              <p className="text-sm font-bold opacity-80">{studentSubject.subject_name} ({studentSubject.phase || studentSubject.language})</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-xl transition-colors">
+            <X size={24} />
+          </button>
+        </div>
+
+        <div className="p-8 space-y-8 overflow-y-auto max-h-[75vh] custom-scrollbar">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="bg-success/10 border border-success/20 p-6 rounded-[2rem] text-center">
+              <div className="text-success font-black text-3xl">{presentCount}</div>
+              <div className="text-success/70 font-bold text-xs uppercase mt-1">مرات الحضور</div>
+            </div>
+            <div className="bg-danger/10 border border-danger/20 p-6 rounded-[2rem] text-center">
+              <div className="text-danger font-black text-3xl">{absentCount}</div>
+              <div className="text-danger/70 font-bold text-xs uppercase mt-1">مرات الغياب</div>
+            </div>
+          </div>
+
+          {/* Manual Entry Form */}
+          <div className="bg-gray-50 p-6 rounded-[2.5rem] border border-gray-100 space-y-4">
+            <h3 className="text-sm font-black text-gray-800 flex items-center gap-2">
+              <Plus size={18} className="text-najmPurple" /> إضافة حصة يدوياً
+            </h3>
+            <div className="flex flex-col md:flex-row gap-4 items-end">
+              <div className="flex-1 space-y-1.5 w-full">
+                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mr-2">التاريخ</label>
+                <input
+                  type="date"
+                  value={newRecordDate}
+                  onChange={e => setNewRecordDate(e.target.value)}
+                  className="w-full px-4 py-3 bg-white border border-gray-100 rounded-xl font-bold text-gray-700 outline-none focus:ring-2 focus:ring-najmPurple/20"
+                />
+              </div>
+              <div className="flex-1 space-y-1.5 w-full">
+                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mr-2">الحالة</label>
+                <div className="grid grid-cols-2 gap-2 bg-white p-1 rounded-xl border border-gray-100">
+                  <button
+                    onClick={() => setNewRecordStatus('PRESENT')}
+                    className={`py-2 rounded-lg text-xs font-black transition-all ${newRecordStatus === 'PRESENT' ? 'bg-success text-white shadow-sm' : 'text-gray-400 hover:text-success'}`}
+                  >
+                    حاضر
+                  </button>
+                  <button
+                    onClick={() => setNewRecordStatus('ABSENT')}
+                    className={`py-2 rounded-lg text-xs font-black transition-all ${newRecordStatus === 'ABSENT' ? 'bg-danger text-white shadow-sm' : 'text-gray-400 hover:text-danger'}`}
+                  >
+                    غائب
+                  </button>
+                </div>
+              </div>
+              <button
+                onClick={handleManualAdd}
+                disabled={actionLoading === 'manual-add'}
+                className="bg-najmPurple text-white px-6 py-3 rounded-xl font-black shadow-lg shadow-najmPurple/20 hover:scale-105 active:scale-95 transition-all disabled:opacity-50 min-w-[120px]"
+              >
+                {actionLoading === 'manual-add' ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mx-auto"></div> : 'إضافة'}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-lg font-black text-gray-800 flex items-center gap-2">
+              <TrendingUp size={20} className="text-najmPurple" /> سجل الحصص الأخيرة
+            </h3>
+
+            <div className="max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+              {loading ? (
+                <div className="text-center py-10 text-gray-400 font-bold animate-pulse">جاري جلب السجل...</div>
+              ) : history.length === 0 ? (
+                <div className="text-center py-10 text-gray-400 font-bold">لا يوجد سجل حضور مسجل بعد</div>
+              ) : (
+                <div className="space-y-3">
+                  {history.map((record) => (
+                    <div key={record.id} className="flex justify-between items-center p-4 bg-gray-50 rounded-2xl border border-gray-100 group hover:border-najmPurple/30 transition-all">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-2.5 h-2.5 rounded-full ${record.status === 'PRESENT' ? 'bg-success' : 'bg-danger'}`} />
+                        <span className="font-bold text-gray-700">{new Date(record.attendance_date).toLocaleDateString('ar-DZ', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`px-4 py-1 rounded-full text-[10px] font-black ${record.status === 'PRESENT' ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
+                          {record.status === 'PRESENT' ? 'حاضر' : 'غائب'}
+                        </span>
+
+                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button
+                            onClick={() => handleToggleStatus(record)}
+                            disabled={!!actionLoading}
+                            className="p-2 text-najmPurple hover:bg-najmPurple/10 rounded-lg transition-colors"
+                            title="تغيير الحالة"
+                          >
+                            <RotateCcw size={14} className={actionLoading === record.id ? 'animate-spin' : ''} />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(record.id)}
+                            disabled={!!actionLoading}
+                            className="p-2 text-danger hover:bg-danger/10 rounded-lg transition-colors"
+                            title="حذف السجل"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="p-8 bg-gray-50 border-t border-gray-100 flex justify-end">
+          <button onClick={onClose} className="px-8 py-3 bg-white text-gray-600 border border-gray-200 rounded-2xl font-black hover:bg-gray-100 transition-all">
+            إغلاق
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const Attendance: React.FC = () => {
   // --- Basic State ---
@@ -45,6 +283,9 @@ const Attendance: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+
+  // --- Modal State ---
+  const [selectedForDetails, setSelectedForDetails] = useState<StudentSubject | null>(null);
 
   // --- Support Filters ---
   const [selectedPhase, setSelectedPhase] = useState<Phase | null>(null);
@@ -356,13 +597,14 @@ const Attendance: React.FC = () => {
                         <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-widest">الرصيد</th>
                         <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-widest">حالة الدفع</th>
                         <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-widest">تسجيل الحضور</th>
+                        <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-widest text-center">التفاصيل</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50">
                       {loading ? (
-                        <tr><td colSpan={4} className="px-8 py-20 text-center text-gray-400 font-bold animate-pulse">جاري جلب القائمة...</td></tr>
+                        <tr><td colSpan={5} className="px-8 py-20 text-center text-gray-400 font-bold animate-pulse">جاري جلب القائمة...</td></tr>
                       ) : filteredRoster.length === 0 ? (
-                        <tr><td colSpan={4} className="px-8 py-32 text-center text-gray-400 font-bold">لا يوجد طلبة مسجلين في هذا البرنامج</td></tr>
+                        <tr><td colSpan={5} className="px-8 py-32 text-center text-gray-400 font-bold">لا يوجد طلبة مسجلين في هذا البرنامج</td></tr>
                       ) : filteredRoster.map(sub => {
                         const isPresent = attendanceMap[sub.id] === 'PRESENT';
                         const isAbsent = attendanceMap[sub.id] === 'ABSENT';
@@ -409,6 +651,15 @@ const Attendance: React.FC = () => {
                                 </button>
                               </div>
                             </td>
+                            <td className="px-8 py-5 whitespace-nowrap text-center">
+                              <button
+                                onClick={() => setSelectedForDetails(sub)}
+                                className="p-3 text-najmPurple hover:bg-najmPurple/10 rounded-2xl transition-all border border-transparent hover:border-najmPurple/20"
+                                title="عرض التفاصيل"
+                              >
+                                <Eye size={20} />
+                              </button>
+                            </td>
                           </tr>
                         );
                       })}
@@ -429,6 +680,15 @@ const Attendance: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {selectedForDetails && (
+        <AttendanceDetailsModal
+          isOpen={!!selectedForDetails}
+          onClose={() => setSelectedForDetails(null)}
+          studentSubject={selectedForDetails}
+          onDataChange={fetchData}
+        />
       )}
     </div>
   );
