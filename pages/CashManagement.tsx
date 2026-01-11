@@ -25,7 +25,8 @@ import {
     getCashSummary,
     getStaff
 } from '../services/supabaseServices';
-import { CashTransaction, CashSummary, Staff } from '../types';
+import { supabase } from '../lib/supabase';
+import { CashTransaction, CashSummary, Staff, Teacher } from '../types';
 
 const CashManagement: React.FC = () => {
     const [transactions, setTransactions] = useState<CashTransaction[]>([]);
@@ -38,22 +39,28 @@ const CashManagement: React.FC = () => {
     const [showModal, setShowModal] = useState<{ show: boolean, type: 'IN' | 'OUT' }>({ show: false, type: 'IN' });
     const [newTransaction, setNewTransaction] = useState({
         staff_id: '',
+        teacher_id: '',
         amount: 0,
         purpose: '',
-        transaction_date: new Date().toISOString().slice(0, 10)
+        transaction_date: new Date().toISOString().slice(0, 10),
+        is_advance: false
     });
+
+    const [teachers, setTeachers] = useState<Teacher[]>([]);
 
     const fetchData = async () => {
         setLoading(true);
         try {
-            const [trxData, summaryData, staffData] = await Promise.all([
+            const [trxData, summaryData, staffData, teachersData] = await Promise.all([
                 getCashTransactions(),
                 getCashSummary(),
-                getStaff()
+                getStaff(),
+                supabase.from('teachers').select('*').order('full_name').then(res => res.data || [])
             ]);
             setTransactions(trxData);
             setSummary(summaryData);
             setStaff(staffData.filter(s => s.is_active));
+            setTeachers(teachersData);
         } catch (err) {
             console.error(err);
         } finally {
@@ -67,27 +74,30 @@ const CashManagement: React.FC = () => {
 
     const handleCreate = async (e: React.FormEvent) => {
         e.preventDefault();
+        const payload = {
+            ...newTransaction,
+            staff_id: newTransaction.staff_id || null,
+            teacher_id: newTransaction.teacher_id || null,
+            type: showModal.type
+        };
+
         try {
             if (editingId) {
-                await updateCashTransaction(editingId, {
-                    ...newTransaction,
-                    type: showModal.type
-                });
+                await updateCashTransaction(editingId, payload);
                 alert('تم تعديل العملية بنجاح ✅');
             } else {
-                await createCashTransaction({
-                    ...newTransaction,
-                    type: showModal.type
-                });
+                await createCashTransaction(payload);
                 alert('تم تسجيل العملية بنجاح ✅');
             }
             setShowModal({ show: false, type: 'IN' });
             setEditingId(null);
             setNewTransaction({
                 staff_id: '',
+                teacher_id: '',
                 amount: 0,
                 purpose: '',
-                transaction_date: new Date().toISOString().slice(0, 10)
+                transaction_date: new Date().toISOString().slice(0, 10),
+                is_advance: false
             });
             fetchData();
         } catch (err: any) {
@@ -100,10 +110,12 @@ const CashManagement: React.FC = () => {
         setEditingId(t.id);
         setShowModal({ show: true, type: t.type });
         setNewTransaction({
-            staff_id: t.staff_id,
+            staff_id: t.staff_id || '',
+            teacher_id: t.teacher_id || '',
             amount: t.amount,
             purpose: t.purpose,
-            transaction_date: t.transaction_date
+            transaction_date: t.transaction_date,
+            is_advance: t.is_advance || false
         });
     };
 
@@ -121,7 +133,8 @@ const CashManagement: React.FC = () => {
 
     const filtered = transactions.filter(t => {
         const matchesSearch = t.purpose.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            t.staff?.full_name.toLowerCase().includes(searchTerm.toLowerCase());
+            t.staff?.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            t.teacher?.full_name.toLowerCase().includes(searchTerm.toLowerCase());
         const matchesType = typeFilter === 'ALL' || t.type === typeFilter;
         return matchesSearch && matchesType;
     });
@@ -275,7 +288,10 @@ const CashManagement: React.FC = () => {
                                                 <div className="w-8 h-8 bg-gray-50 rounded-lg flex items-center justify-center text-gray-400">
                                                     <User size={14} />
                                                 </div>
-                                                <span className="font-bold text-sm text-gray-700">{t.staff?.full_name || 'عام غير معروف'}</span>
+                                                <span className="font-bold text-sm text-gray-700">
+                                                    {t.staff?.full_name || t.teacher?.full_name || 'عام / غير معروف'}
+                                                    {t.is_advance && <span className="mr-2 text-[10px] bg-najmOrange/10 text-najmOrange px-2 py-0.5 rounded-md font-black">تسبيق</span>}
+                                                </span>
                                             </div>
                                         </td>
                                         <td className="px-8 py-5">
@@ -315,19 +331,57 @@ const CashManagement: React.FC = () => {
                         </div>
 
                         <form onSubmit={handleCreate} className="space-y-6">
-                            <div className="space-y-2">
-                                <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">العامل المسؤول</label>
-                                <select
-                                    required
-                                    value={newTransaction.staff_id}
-                                    onChange={e => setNewTransaction({ ...newTransaction, staff_id: e.target.value })}
-                                    className="w-full px-6 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 focus:ring-4 focus:ring-najmPurple/5 font-black text-gray-700 transition-all appearance-none"
-                                >
-                                    <option value="">اختر العامل...</option>
-                                    {staff.map(s => (
-                                        <option key={s.id} value={s.id}>{s.full_name}</option>
-                                    ))}
-                                </select>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">نوع المسؤول</label>
+                                    <select
+                                        className="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 font-black text-gray-700 transition-all appearance-none text-sm"
+                                        onChange={(e) => {
+                                            if (e.target.value === 'STAFF') setNewTransaction({ ...newTransaction, teacher_id: '' });
+                                            else setNewTransaction({ ...newTransaction, staff_id: '' });
+                                        }}
+                                        value={newTransaction.teacher_id ? 'TEACHER' : 'STAFF'}
+                                    >
+                                        <option value="STAFF">موظف</option>
+                                        <option value="TEACHER">أستاذ</option>
+                                    </select>
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">الاسم</label>
+                                    <select
+                                        required
+                                        value={newTransaction.teacher_id || newTransaction.staff_id}
+                                        onChange={e => {
+                                            if (newTransaction.teacher_id || (!newTransaction.staff_id && !newTransaction.teacher_id)) {
+                                                // If it was teacher or neither, we check if the value belongs to teachers
+                                                const isTeacher = teachers.some(t => t.id === e.target.value);
+                                                if (isTeacher) setNewTransaction({ ...newTransaction, teacher_id: e.target.value, staff_id: '' });
+                                                else setNewTransaction({ ...newTransaction, staff_id: e.target.value, teacher_id: '' });
+                                            } else {
+                                                const isStaff = staff.some(s => s.id === e.target.value);
+                                                if (isStaff) setNewTransaction({ ...newTransaction, staff_id: e.target.value, teacher_id: '' });
+                                                else setNewTransaction({ ...newTransaction, teacher_id: e.target.value, staff_id: '' });
+                                            }
+                                        }}
+                                        className="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 font-black text-gray-700 transition-all appearance-none text-sm"
+                                    >
+                                        <option value="">اختر...</option>
+                                        {(!newTransaction.teacher_id && !newTransaction.staff_id) ? (
+                                            <>
+                                                <optgroup label="الموظفين">
+                                                    {staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}
+                                                </optgroup>
+                                                <optgroup label="الأساتذة">
+                                                    {teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}
+                                                </optgroup>
+                                            </>
+                                        ) : newTransaction.teacher_id ? (
+                                            teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)
+                                        ) : (
+                                            staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)
+                                        )}
+                                    </select>
+                                </div>
                             </div>
 
                             <div className="space-y-2">
@@ -366,6 +420,19 @@ const CashManagement: React.FC = () => {
                                 />
                             </div>
 
+                            {showModal.type === 'OUT' && (
+                                <div className="flex items-center gap-3 p-4 bg-najmOrange/5 border border-najmOrange/10 rounded-2xl">
+                                    <input
+                                        type="checkbox"
+                                        id="is_advance"
+                                        checked={newTransaction.is_advance}
+                                        onChange={e => setNewTransaction({ ...newTransaction, is_advance: e.target.checked })}
+                                        className="w-5 h-5 accent-najmOrange"
+                                    />
+                                    <label htmlFor="is_advance" className="font-black text-sm text-najmOrange cursor-pointer select-none">هل هذه العملية عبارة عن تسبيق؟ (تُخصم من الأجرة)</label>
+                                </div>
+                            )}
+
                             <div className="flex gap-4 pt-4">
                                 <button
                                     type="submit"
@@ -375,7 +442,7 @@ const CashManagement: React.FC = () => {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => { setShowModal({ show: false, type: 'IN' }); setEditingId(null); setNewTransaction({ staff_id: '', amount: 0, purpose: '', transaction_date: new Date().toISOString().slice(0, 10) }); }}
+                                    onClick={() => { setShowModal({ show: false, type: 'IN' }); setEditingId(null); setNewTransaction({ staff_id: '', teacher_id: '', amount: 0, purpose: '', transaction_date: new Date().toISOString().slice(0, 10), is_advance: false }); }}
                                     className="flex-1 bg-gray-100 text-gray-400 py-4 rounded-[1.25rem] font-black hover:bg-gray-200 transition-all"
                                 >
                                     إلغاء

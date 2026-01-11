@@ -6,6 +6,7 @@ import {
   UserPlus,
   Users,
   GraduationCap,
+  BookOpen,
   ClipboardCheck,
   CalendarDays,
   Wallet,
@@ -24,7 +25,8 @@ import {
   ShieldCheck,
   CreditCard,
   FileText,
-  Coins
+  Coins,
+  Settings
 } from 'lucide-react';
 
 import HomePage from './pages/HomePage';
@@ -42,10 +44,12 @@ import NotificationsPage from './pages/NotificationsPage';
 import RegistrationForm from './components/RegistrationForm';
 import Teachers from './pages/Teachers';
 import TeacherEarnings from './pages/TeacherEarnings';
-import TeacherAttendance from './pages/TeacherAttendance';
 import StaffManagement from './pages/StaffManagement';
 import StaffPayroll from './pages/StaffPayroll';
 import CashManagement from './pages/CashManagement';
+import CourseManagement from './pages/CourseManagement';
+import TrainingCoursesList from './pages/TrainingCoursesList';
+import DailyCollection from './pages/DailyCollection';
 import PinGate from './components/PinGate';
 import {
   Users2,
@@ -136,12 +140,6 @@ const Sidebar: React.FC<{ isOpen: boolean, toggle: () => void, unreadCount: numb
               active={location.pathname === '/attendance'}
             />
             <NavItem
-              to="/teacher-attendance"
-              icon={ClipboardCheck}
-              label="حضور الأساتذة"
-              active={location.pathname === '/teacher-attendance'}
-            />
-            <NavItem
               to="/absence-report"
               icon={FileText}
               label="تقرير الغيابات"
@@ -182,6 +180,8 @@ const Sidebar: React.FC<{ isOpen: boolean, toggle: () => void, unreadCount: numb
           </div>
 
           <NavItem to="/cash" icon={Coins} label="المداخيل والمخارج" active={location.pathname === '/cash'} />
+          <NavItem to="/daily-collection" icon={CheckCircle} label="التحصيل اليومي" active={location.pathname === '/daily-collection'} />
+          <NavItem to="/course-management" icon={Settings} label="إدارة الدورات" active={location.pathname === '/course-management'} />
           <NavItem to="/notifications" icon={Bell} label="الإشعارات" active={location.pathname === '/notifications'} badge={unreadCount} />
         </nav>
       </div>
@@ -349,7 +349,6 @@ const App: React.FC = () => {
           <Route path="/students" element={<StudentsList />} />
           <Route path="/teachers" element={<Teachers />} />
           <Route path="/attendance" element={<Attendance />} />
-          <Route path="/teacher-attendance" element={<TeacherAttendance />} />
           <Route path="/absence-report" element={<MonthlyAbsenceReport />} />
           <Route path="/schedule/:category?" element={<SchedulePage />} />
           <Route path="/teacher-schedule/:teacherId" element={<TeacherSchedulePage />} />
@@ -362,6 +361,9 @@ const App: React.FC = () => {
           <Route path="/staff-payroll" element={<PinGate><StaffPayroll /></PinGate>} />
           <Route path="/staff-cash-registry" element={<StaffCashRegistry />} />
           <Route path="/cash" element={<PinGate><CashManagement /></PinGate>} />
+          <Route path="/daily-collection" element={<PinGate><DailyCollection /></PinGate>} />
+          <Route path="/course-management" element={<CourseManagement />} />
+          <Route path="/training-courses" element={<TrainingCoursesList />} />
           <Route path="/notifications" element={<NotificationsPage />} />
         </Routes>
       </Layout>

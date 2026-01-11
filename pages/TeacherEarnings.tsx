@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
     Wallet,
     Search,
@@ -30,10 +30,12 @@ const TeacherEarnings: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
+    const [activeTab, setActiveTab] = useState<'ALL' | 'SUPPORT' | 'CONVERSATION' | 'TRAINING'>('ALL');
     const [filterSubject, setFilterSubject] = useState('ALL');
     const [staff, setStaff] = useState<Staff[]>([]);
     const [selectedStaffId, setSelectedStaffId] = useState('');
     const [showOnlyComplete, setShowOnlyComplete] = useState(false);
+    const [paymentModal, setPaymentModal] = useState<{ open: boolean; item: TeacherEarning | null }>({ open: false, item: null });
 
     const fetchEarnings = async () => {
         setLoading(true);
@@ -53,49 +55,37 @@ const TeacherEarnings: React.FC = () => {
         getStaff().then(data => setStaff(data.filter(s => s.is_active)));
     }, [selectedMonth]);
 
-    const handleMarkAsPaid = async (item: TeacherEarning) => {
+    const handleOpenPaymentModal = (item: TeacherEarning) => {
+        setPaymentModal({ open: true, item });
+    };
+
+    const handleMarkAsPaid = async (item: TeacherEarning, amount: number, paidAt: string) => {
         if (!selectedStaffId) {
             alert('يرجى اختيار الموظف المسؤول عن الصرف أولاً');
             return;
         }
 
-        // We aggregate all subjects for this teacher to mark the whole month as paid
-        const totalForTeacher = earnings
-            .filter(e => e.teacher_id === item.teacher_id)
-            .reduce((acc, curr) => acc + curr.earned_amount, 0);
+        const result = await markTeacherAsPaid(item.teacher_id, selectedMonth, amount, selectedStaffId);
 
-        if (window.confirm(`هل أنت متأكد من تسجيل دفع مبلغ ${totalForTeacher.toLocaleString()} دج للأستاذ ${item.teacher_name} لشهر ${selectedMonth}؟`)) {
-            const result = await markTeacherAsPaid(item.teacher_id, selectedMonth, totalForTeacher, selectedStaffId);
-
-            if (result.success) {
-                alert('تم تسجيل عملية الدفع بنجاح ✅');
-                fetchEarnings();
+        if (result.success) {
+            alert('تم تسجيل عملية الدفع بنجاح ✅');
+            setPaymentModal({ open: false, item: null });
+            fetchEarnings();
+        } else {
+            if (result.code === '23505') {
+                alert('هذا الشهر مدفوع مسبقاً لهذا الأستاذ ⛔');
             } else {
-                if (result.code === '23505') {
-                    alert('هذا الشهر مدفوع مسبقاً لهذا الأستاذ ⛔');
-                } else {
-                    alert(`فشل تسجيل العملية: ${result.error || 'خطأ غير معروف'}`);
-                }
-                console.error("UI Error Details:", result);
+                alert(`فشل تسجيل العملية: ${result.error || 'خطأ غير معروف'}`);
             }
         }
     };
 
-    const handleEditPayment = async (item: TeacherEarning) => {
+    const handleEditPayment = async (item: TeacherEarning, amount: number) => {
         if (!item.payment_id) return;
-
-        const newAmount = prompt(`تعديل المبلغ للأستاذ ${item.teacher_name}:`, item.earned_amount.toString());
-        if (newAmount === null) return;
-
-        const amount = parseFloat(newAmount);
-        if (isNaN(amount)) {
-            alert('يرجى إدخال مبلغ صحيح');
-            return;
-        }
-
         try {
             await updateTeacherPayment(item.payment_id, amount);
             alert('تم تعديل المبلغ بنجاح ✅');
+            setPaymentModal({ open: false, item: null });
             fetchEarnings();
         } catch (err) {
             alert('فشل تعديل المبلغ');
@@ -104,23 +94,29 @@ const TeacherEarnings: React.FC = () => {
 
     const handleDeletePayment = async (item: TeacherEarning) => {
         if (!item.payment_id) return;
-
-        if (window.confirm(`هل أنت متأكد من حذف سجل الدفع للأستاذ ${item.teacher_name}؟ سيتم إرجاع الحالة إلى "غير مدفوع".`)) {
-            try {
-                await deleteTeacherPayment(item.payment_id);
-                alert('تم حذف سجل الدفع بنجاح ✅');
-                fetchEarnings();
-            } catch (err) {
-                alert('فشل حذ السجل');
-            }
+        try {
+            await deleteTeacherPayment(item.payment_id);
+            alert('تم حذف سجل الدفع بنجاح ✅');
+            setPaymentModal({ open: false, item: null });
+            fetchEarnings();
+        } catch (err) {
+            alert('فشل حذف السجل');
         }
     };
 
-    const filtered = earnings.filter(e =>
-        (e.teacher_name.toLowerCase().includes(searchTerm.toLowerCase())) &&
-        (filterSubject === 'ALL' || e.subject_name === filterSubject) &&
-        (!showOnlyComplete || e.is_complete)
-    );
+    const filtered = earnings.filter(e => {
+        const matchesSearch = e.teacher_name.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesSubject = filterSubject === 'ALL' || e.subject_name === filterSubject;
+        const matchesCompletion = !showOnlyComplete || e.is_complete;
+
+        if (!matchesSearch || !matchesSubject || !matchesCompletion) return false;
+
+        if (activeTab === 'SUPPORT') return e.registration_type === 'SUPPORT_LESSONS';
+        if (activeTab === 'CONVERSATION') return e.registration_type === 'CONVERSATION';
+        if (activeTab === 'TRAINING') return e.registration_type === 'TRAINING_COURSE';
+
+        return true;
+    });
 
     const stats = {
         totalPayout: filtered.reduce((acc, curr) => acc + curr.earned_amount, 0),
@@ -128,7 +124,14 @@ const TeacherEarnings: React.FC = () => {
         totalSessions: filtered.reduce((acc, curr) => acc + curr.sessions_count, 0)
     };
 
-    const subjects = Array.from(new Set(earnings.map(e => e.subject_name).filter(s => s !== 'لا يوجد مواد')));
+    const availableSubFilters = useMemo(() => {
+        let pool = earnings;
+        if (activeTab === 'SUPPORT') pool = earnings.filter(e => e.registration_type === 'SUPPORT_LESSONS');
+        else if (activeTab === 'CONVERSATION') pool = earnings.filter(e => e.registration_type === 'CONVERSATION');
+        else if (activeTab === 'TRAINING') pool = earnings.filter(e => e.registration_type === 'TRAINING_COURSE');
+
+        return Array.from(new Set(pool.map(e => e.subject_name).filter(s => s !== 'لا يوجد مواد')));
+    }, [earnings, activeTab]);
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500 pb-20">
@@ -169,6 +172,53 @@ const TeacherEarnings: React.FC = () => {
                 </div>
             </div>
 
+            {/* Controls: Tabs & Search */}
+            <div className="bg-white p-6 rounded-[2.5rem] shadow-sm border border-gray-100">
+                <div className="flex flex-col xl:flex-row justify-between gap-6">
+                    {/* Main Tabs */}
+                    <div className="flex bg-gray-100 p-1.5 rounded-2xl w-fit">
+                        <button onClick={() => { setActiveTab('ALL'); setFilterSubject('ALL'); }} className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all ${activeTab === 'ALL' ? 'bg-white text-najmPurple shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>الكل</button>
+                        <button onClick={() => { setActiveTab('SUPPORT'); setFilterSubject('ALL'); }} className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all ${activeTab === 'SUPPORT' ? 'bg-white text-najmPurple shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>دروس الدعم</button>
+                        <button onClick={() => { setActiveTab('CONVERSATION'); setFilterSubject('ALL'); }} className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all ${activeTab === 'CONVERSATION' ? 'bg-white text-najmPurple shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>المحادثة</button>
+                        <button onClick={() => { setActiveTab('TRAINING'); setFilterSubject('ALL'); }} className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all ${activeTab === 'TRAINING' ? 'bg-white text-najmPurple shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>الدورات</button>
+                    </div>
+
+                    {/* Search */}
+                    <div className="relative flex-1 max-w-md">
+                        <Search className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+                        <input
+                            type="text"
+                            placeholder="بحث باسم الأستاذ..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="w-full pr-12 pl-6 py-3.5 bg-gray-50 border border-transparent rounded-2xl focus:bg-white focus:ring-4 focus:ring-najmPurple/5 focus:border-najmPurple/20 outline-none font-bold transition-all"
+                        />
+                    </div>
+                </div>
+
+                <div className="flex flex-wrap gap-4 pt-4 border-t border-gray-50 items-center mt-6">
+                    <div className="flex items-center gap-2 text-gray-400 font-bold text-sm ml-4">
+                        <Layers size={16} /> {activeTab === 'TRAINING' ? 'الدورة:' : 'المادة:'}
+                    </div>
+                    <select
+                        value={filterSubject}
+                        onChange={(e) => setFilterSubject(e.target.value)}
+                        className="px-4 py-2 bg-gray-50 border border-gray-100 rounded-xl text-xs font-black outline-none focus:border-najmPurple"
+                    >
+                        <option value="ALL">{activeTab === 'TRAINING' ? 'كل الدورات' : 'كل المواد'}</option>
+                        {availableSubFilters.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+
+                    <button
+                        onClick={() => setShowOnlyComplete(!showOnlyComplete)}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all ${showOnlyComplete ? 'bg-najmPurple text-white shadow-lg' : 'bg-gray-50 text-gray-400 hover:bg-gray-100'}`}
+                    >
+                        {showOnlyComplete ? <CheckCircle2 size={14} /> : <Clock size={14} />}
+                        المكتملة فقط
+                    </button>
+                </div>
+            </div>
+
             {/* Stats Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="bg-white p-8 rounded-3xl border border-gray-100 shadow-sm group hover:shadow-xl hover:-translate-y-1 transition-all">
@@ -203,7 +253,7 @@ const TeacherEarnings: React.FC = () => {
                 </div>
             </div>
 
-            {/* Filters & Table */}
+            {/* Table */}
             <div className="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 overflow-hidden">
                 <div className="p-8 border-b border-gray-50 bg-gray-50/50 space-y-6">
                     <div className="flex flex-col md:flex-row gap-4">
@@ -222,8 +272,8 @@ const TeacherEarnings: React.FC = () => {
                             onChange={(e) => setFilterSubject(e.target.value)}
                             className="px-6 py-4 bg-white border border-gray-200 rounded-2xl outline-none focus:ring-2 focus:ring-najmPurple/20 font-bold text-gray-700 min-w-[200px]"
                         >
-                            <option value="ALL">كل المواد</option>
-                            {subjects.map(s => <option key={s} value={s}>{s}</option>)}
+                            <option value="ALL">{activeTab === 'TRAINING' ? 'كل الدورات' : 'كل المواد'}</option>
+                            {availableSubFilters.map(s => <option key={s} value={s}>{s}</option>)}
                         </select>
                         <button
                             onClick={() => setShowOnlyComplete(!showOnlyComplete)}
@@ -239,9 +289,9 @@ const TeacherEarnings: React.FC = () => {
                         <thead>
                             <tr className="bg-gray-50/30">
                                 <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-right">الأستاذ</th>
-                                <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-right">المادة / الطور</th>
+                                <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-right">المادة / الطور / النوع</th>
                                 <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-center">التلاميذ</th>
-                                <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-center">الحصص (الدروس)</th>
+                                <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-center">الحصص</th>
                                 <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-center">المبلغ</th>
                                 <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-center">الحالة</th>
                                 <th className="px-8 py-5 text-sm font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 text-center">الإجراء</th>
@@ -253,7 +303,7 @@ const TeacherEarnings: React.FC = () => {
                                     <td colSpan={7} className="py-20 text-center">
                                         <div className="flex flex-col items-center gap-4">
                                             <div className="w-12 h-12 border-4 border-najmPurple border-t-transparent rounded-full animate-spin"></div>
-                                            <p className="text-gray-400 font-bold">جاري حساب المستحقات وتدقيق الدفعات...</p>
+                                            <p className="text-gray-400 font-bold">جاري حساب المستحقات...</p>
                                         </div>
                                     </td>
                                 </tr>
@@ -262,7 +312,7 @@ const TeacherEarnings: React.FC = () => {
                                     <td colSpan={7} className="py-20 text-center">
                                         <div className="flex flex-col items-center gap-4 text-gray-300">
                                             <AlertCircle size={48} />
-                                            <p className="text-xl font-bold">لا توجد بيانات لهذه الفترة</p>
+                                            <p className="text-xl font-bold">لا توجد بيانات لهذه الفئة</p>
                                         </div>
                                     </td>
                                 </tr>
@@ -280,7 +330,11 @@ const TeacherEarnings: React.FC = () => {
                                         <td className="px-8 py-6">
                                             <div className="flex flex-col">
                                                 <span className="font-black text-najmPurple text-sm">{item.subject_name}</span>
-                                                {item.phase && <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tight">{item.phase}</span>}
+                                                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tight">
+                                                    {item.registration_type === 'SUPPORT_LESSONS' ? `دعم - ${item.phase}` :
+                                                        item.registration_type === 'CONVERSATION' ? 'محادثة' :
+                                                            'دورة تكوينية'}
+                                                </span>
                                             </div>
                                         </td>
                                         <td className="px-8 py-6 text-center font-bold text-gray-600">
@@ -291,13 +345,19 @@ const TeacherEarnings: React.FC = () => {
                                         <td className="px-8 py-6 text-center">
                                             <div className="flex flex-col items-center">
                                                 <span className={`px-3 py-1.5 rounded-xl font-black text-[10px] ${item.is_complete ? 'bg-success/10 text-success' : 'bg-gray-100 text-gray-600'}`}>
-                                                    {item.classes_taught} / {item.target_sessions} درس
+                                                    {item.classes_taught} / {item.target_sessions}
                                                 </span>
-                                                <span className="text-[8px] font-bold text-gray-400 mt-1">({item.sessions_count} حضور كلي)</span>
                                             </div>
                                         </td>
                                         <td className="px-8 py-6 text-center">
-                                            <span className="font-black text-gray-800">{item.earned_amount.toLocaleString()} <span className="text-[10px]">د.ج</span></span>
+                                            <div className="flex flex-col items-center">
+                                                <span className="font-black text-gray-800">{(item.net_amount ?? item.earned_amount).toLocaleString()} <span className="text-[10px]">د.ج</span></span>
+                                                {(item.advance_amount || 0) > 0 && (
+                                                    <span className="text-[9px] font-black text-najmOrange bg-najmOrange/10 px-2 py-0.5 rounded-md mt-1 italic">
+                                                        - {item.advance_amount?.toLocaleString()} دج (تسبيق)
+                                                    </span>
+                                                )}
+                                            </div>
                                         </td>
                                         <td className="px-8 py-6 text-center">
                                             {item.is_paid ? (
@@ -308,44 +368,33 @@ const TeacherEarnings: React.FC = () => {
                                             ) : item.is_complete ? (
                                                 <div className="flex items-center justify-center gap-1.5 text-success animate-pulse">
                                                     <CheckCircle2 size={16} />
-                                                    <span className="text-[10px] font-black uppercase tracking-widest border border-success/30 px-2 py-1 rounded-lg bg-success/5">جاهز للصرف ✨</span>
+                                                    <span className="text-[10px] font-black uppercase tracking-widest">جاهز للصرف ✨</span>
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center justify-center gap-1.5 text-gray-400">
                                                     <Clock size={16} />
-                                                    <span className="text-[10px] font-black uppercase tracking-widest">قيد التنفيذ...</span>
+                                                    <span className="text-[10px] font-black uppercase tracking-widest">قيد التنفيذ</span>
                                                 </div>
                                             )}
                                         </td>
                                         <td className="px-8 py-6 text-center">
                                             {!item.is_paid ? (
                                                 <button
-                                                    onClick={() => handleMarkAsPaid(item)}
-                                                    className="px-5 py-2.5 bg-success text-white text-[11px] font-black rounded-xl hover:shadow-lg hover:shadow-success/20 hover:scale-105 active:scale-95 transition-all flex items-center gap-2 mx-auto"
+                                                    onClick={() => handleOpenPaymentModal(item)}
+                                                    className="px-5 py-2.5 bg-success text-white text-[11px] font-black rounded-xl hover:shadow-lg transition-all flex items-center gap-2 mx-auto"
                                                 >
                                                     <Banknote size={16} /> تم الدفع
                                                 </button>
                                             ) : (
-                                                <div className="flex flex-col items-center gap-2">
-                                                    <span className="text-[9px] font-bold text-gray-300">
-                                                        {item.paid_at && new Date(item.paid_at).toLocaleDateString('ar-DZ')}
-                                                    </span>
-                                                    <div className="flex items-center gap-2">
-                                                        <button
-                                                            onClick={() => handleEditPayment(item)}
-                                                            className="p-1.5 text-gray-400 hover:text-najmPurple hover:bg-najmPurple/5 rounded-lg transition-all"
-                                                            title="تعديل المبلغ"
-                                                        >
-                                                            <Edit2 size={14} />
-                                                        </button>
-                                                        <button
-                                                            onClick={() => handleDeletePayment(item)}
-                                                            className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                                                            title="حذف السجل"
-                                                        >
-                                                            <Trash2 size={14} />
-                                                        </button>
-                                                    </div>
+                                                <div className="flex items-center justify-center gap-2">
+                                                    <button
+                                                        onClick={() => handleOpenPaymentModal(item)}
+                                                        className="p-1.5 text-gray-400 hover:text-najmPurple transition-all"
+                                                        title="تعديل أو حذف"
+                                                    >
+                                                        <Edit2 size={14} />
+                                                    </button>
+                                                    <span className="text-[10px] text-gray-300 font-bold">مدفوع</span>
                                                 </div>
                                             )}
                                         </td>
@@ -354,6 +403,186 @@ const TeacherEarnings: React.FC = () => {
                             )}
                         </tbody>
                     </table>
+                </div>
+            </div>
+            {/* Modal */}
+            {paymentModal.open && paymentModal.item && (
+                <TeacherPaymentModal
+                    item={paymentModal.item}
+                    allEarnings={earnings}
+                    month={selectedMonth}
+                    staff={staff}
+                    selectedStaffId={selectedStaffId}
+                    setSelectedStaffId={setSelectedStaffId}
+                    onClose={() => setPaymentModal({ open: false, item: null })}
+                    onConfirm={handleMarkAsPaid}
+                    onUpdate={handleEditPayment}
+                    onDelete={handleDeletePayment}
+                />
+            )}
+        </div>
+    );
+};
+
+// --- Sub-Components ---
+
+interface TeacherPaymentModalProps {
+    item: TeacherEarning;
+    allEarnings: TeacherEarning[];
+    month: string;
+    staff: Staff[];
+    selectedStaffId: string;
+    setSelectedStaffId: (id: string) => void;
+    onClose: () => void;
+    onConfirm: (item: TeacherEarning, amount: number, paidAt: string) => void;
+    onUpdate: (item: TeacherEarning, amount: number, paidAt: string) => void;
+    onDelete: (item: TeacherEarning) => void;
+}
+
+const TeacherPaymentModal: React.FC<TeacherPaymentModalProps> = ({ item, allEarnings, month, staff, selectedStaffId, setSelectedStaffId, onClose, onConfirm, onUpdate, onDelete }) => {
+    // Collect all subjects for this teacher in this month
+    const teacherRecords = allEarnings.filter(e => e.teacher_id === item.teacher_id);
+    const totalCalculated = teacherRecords.reduce((acc, curr) => acc + curr.earned_amount, 0);
+
+    const [amount, setAmount] = useState(item.is_paid ? item.earned_amount : (item.net_amount ?? totalCalculated));
+    const [paidAt, setPaidAt] = useState(item.paid_at ? new Date(item.paid_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+    const [loading, setLoading] = useState(false);
+
+    return (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-md z-[200] flex items-center justify-center p-4">
+            <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
+                <div className="bg-najmPurple p-8 text-white relative">
+                    <button onClick={onClose} className="absolute right-6 top-6 p-2 hover:bg-white/10 rounded-xl transition-colors">
+                        <XCircle size={24} />
+                    </button>
+                    <div className="flex items-center gap-4">
+                        <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+                            <Banknote size={28} />
+                        </div>
+                        <div>
+                            <h3 className="text-2xl font-black">{item.is_paid ? 'إدارة الدفع المنفذ' : 'تسجيل دفع جديد'}</h3>
+                            <p className="text-white/60 font-bold text-sm tracking-tight">{item.teacher_name} - شهر {month}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="p-8 space-y-6">
+                    {/* Staff Selection in specialized field */}
+                    <div className="p-4 bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
+                                <Users size={12} /> الموظف المسؤول عن الصرف:
+                            </label>
+                            {!selectedStaffId && (
+                                <span className="text-[10px] font-black text-danger bg-danger/10 px-2 py-0.5 rounded-full animate-pulse">مطلوب اختيار موظف</span>
+                            )}
+                        </div>
+                        <select
+                            value={selectedStaffId}
+                            onChange={(e) => setSelectedStaffId(e.target.value)}
+                            className={`w-full bg-white border border-gray-200 px-4 py-3 rounded-xl font-bold text-sm outline-none transition-all ${!selectedStaffId ? 'ring-2 ring-danger/20 border-danger/30' : 'focus:ring-2 focus:ring-najmPurple/20'}`}
+                        >
+                            <option value="">-- اضغط هنا لاختيار الموظف المستلم --</option>
+                            {staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}
+                        </select>
+                        {selectedStaffId && (
+                            <p className="text-[10px] text-success font-bold flex items-center gap-1">
+                                <CheckCircle2 size={10} /> تم تحديد الموظف بنجاح
+                            </p>
+                        )}
+                    </div>
+
+                    {/* Amount and Date Fields */}
+                    <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">تاريخ الصرف:</label>
+                            <div className="relative">
+                                <Calendar size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                                <input
+                                    type="date"
+                                    value={paidAt}
+                                    onChange={(e) => setPaidAt(e.target.value)}
+                                    className="w-full pr-10 pl-4 py-4 bg-gray-50 border-2 border-transparent focus:border-najmPurple/20 focus:bg-white rounded-2xl outline-none font-bold text-sm text-gray-700 transition-all"
+                                />
+                            </div>
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">المبلغ (دج):</label>
+                            <input
+                                type="number"
+                                value={amount}
+                                onChange={(e) => setAmount(Number(e.target.value))}
+                                className="w-full px-6 py-4 bg-gray-50 border-2 border-transparent focus:border-najmPurple/20 focus:bg-white rounded-2xl outline-none font-black text-xl text-najmPurple transition-all text-center"
+                            />
+                        </div>
+                    </div>
+
+                    {/* List of subjects being paid */}
+                    <div className="space-y-3">
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">تفاصيل المواد المسجلة:</label>
+                        <div className="space-y-2 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
+                            {teacherRecords.map((r, i) => (
+                                <div key={i} className="flex justify-between items-center p-3 bg-gray-50 rounded-xl border border-gray-100">
+                                    <div>
+                                        <p className="text-xs font-black text-gray-700">{r.subject_name}</p>
+                                        <p className="text-[9px] font-bold text-gray-400">{r.registration_type === 'SUPPORT_LESSONS' ? r.phase : r.registration_type}</p>
+                                    </div>
+                                    <span className="text-xs font-black text-najmPurple">{r.earned_amount.toLocaleString()} دج</span>
+                                </div>
+                            ))}
+
+                            {(item.advance_amount || 0) > 0 && (
+                                <div className="flex justify-between items-center p-3 bg-najmOrange/5 rounded-xl border border-najmOrange/20">
+                                    <div>
+                                        <p className="text-xs font-black text-najmOrange">إجمالي التسبيقات</p>
+                                        <p className="text-[9px] font-bold text-najmOrange/60">يتم خصمها تلقائياً</p>
+                                    </div>
+                                    <span className="text-xs font-black text-najmOrange">-{item.advance_amount?.toLocaleString()} دج</span>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {!item.is_paid && amount !== totalCalculated && (
+                        <p className="text-[10px] text-najmOrange font-bold flex items-center gap-1">
+                            <AlertCircle size={10} /> تم تعديل المبلغ يدوياً (المحسوب: {totalCalculated.toLocaleString()})
+                        </p>
+                    )}
+
+                    <div className="pt-4 flex flex-col gap-3">
+                        {!item.is_paid ? (
+                            <button
+                                onClick={() => { setLoading(true); onConfirm(item, amount, paidAt); }}
+                                disabled={loading}
+                                className="w-full py-4 bg-success text-white rounded-2xl font-black shadow-xl shadow-success/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-2"
+                            >
+                                {loading ? <div className="w-6 h-6 border-4 border-white border-t-transparent rounded-full animate-spin"></div> : <><CheckCircle2 size={20} /> تأكيد صرف المبلغ</>}
+                            </button>
+                        ) : (
+                            <div className="flex gap-3">
+                                <button
+                                    onClick={() => { setLoading(true); onUpdate(item, amount, paidAt); }}
+                                    disabled={loading}
+                                    className="flex-[2] py-4 bg-najmPurple text-white rounded-2xl font-black shadow-xl shadow-najmPurple/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-2 text-sm"
+                                >
+                                    {loading ? <div className="w-6 h-6 border-4 border-white border-t-transparent rounded-full animate-spin"></div> : <><Edit2 size={18} /> تحديث البيانات</>}
+                                </button>
+                                <button
+                                    onClick={() => { if (window.confirm('هل أنت متأكد من حذف هذا السجل؟')) { setLoading(true); onDelete(item); } }}
+                                    disabled={loading}
+                                    className="flex-1 py-4 bg-danger text-white rounded-2xl font-black shadow-xl shadow-danger/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-2 text-sm"
+                                >
+                                    {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : <Trash2 size={18} />}
+                                </button>
+                            </div>
+                        )}
+                        <button
+                            onClick={onClose}
+                            className="w-full py-3 bg-gray-50 text-gray-400 rounded-xl font-bold text-xs hover:bg-gray-100 transition-all"
+                        >
+                            إلغاء
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

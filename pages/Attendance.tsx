@@ -279,7 +279,7 @@ const AttendanceDetailsModal: React.FC<{
 const Attendance: React.FC = () => {
   // --- Basic State ---
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [regType, setRegType] = useState<RegistrationType | null>(null);
+  const [regType, setRegType] = useState<RegistrationType | 'TRAINING' | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -322,9 +322,12 @@ const Attendance: React.FC = () => {
       if (selectedPhase) result = result.filter(s => s.phase === selectedPhase);
       if (selectedYear) result = result.filter(s => s.school_year === selectedYear);
       if (selectedSubject) result = result.filter(s => s.subject_name === selectedSubject);
-    } else {
+    } else if (regType === 'CONVERSATION') {
       if (selectedLanguage) result = result.filter(s => s.language === selectedLanguage);
       if (selectedLevel) result = result.filter(s => s.level === selectedLevel);
+    } else if (regType === 'TRAINING') {
+      result = allRoster.filter(s => s.registration_type === 'TRAINING_COURSE');
+      if (selectedSubject) result = result.filter(s => s.subject_name === selectedSubject);
     }
 
     result = result.filter(s =>
@@ -353,8 +356,10 @@ const Attendance: React.FC = () => {
     if (!regType) return false;
     if (regType === 'SUPPORT_LESSONS') {
       return !!(selectedPhase && selectedYear && selectedSubject);
-    } else {
+    } else if (regType === 'CONVERSATION') {
       return !!selectedLanguage; // Level is optional often, but Language is core
+    } else {
+      return !!selectedSubject;
     }
   }, [regType, selectedPhase, selectedYear, selectedSubject, selectedLanguage]);
 
@@ -430,6 +435,19 @@ const Attendance: React.FC = () => {
           <p className="text-gray-400 font-bold mt-2">تحسين اللغات الأجنبية</p>
         </div>
       </button>
+
+      <button
+        onClick={() => setRegType('TRAINING')}
+        className="group relative bg-white p-10 rounded-[3rem] border-2 border-transparent hover:border-success hover:shadow-2xl transition-all flex flex-col items-center gap-6 md:col-span-2"
+      >
+        <div className="w-24 h-24 bg-success/10 text-success rounded-3xl flex items-center justify-center group-hover:scale-110 group-hover:bg-success group-hover:text-white transition-all">
+          <TrendingUp size={48} />
+        </div>
+        <div className="text-center">
+          <h3 className="text-2xl font-black text-gray-800">الدورات التكوينية</h3>
+          <p className="text-gray-400 font-bold mt-2">برامج تدريبية تخصصية</p>
+        </div>
+      </button>
     </div>
   );
 
@@ -479,7 +497,7 @@ const Attendance: React.FC = () => {
             </select>
           </div>
         </>
-      ) : (
+      ) : regType === 'CONVERSATION' ? (
         <>
           <div className="space-y-1.5 flex-1 min-w-[200px]">
             <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mr-2">اللغة</label>
@@ -504,6 +522,20 @@ const Attendance: React.FC = () => {
             </select>
           </div>
         </>
+      ) : (
+        <div className="space-y-1.5 flex-1 min-w-[200px] animate-in slide-in-from-right">
+          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest mr-2">الدورة التكوينية</label>
+          <select
+            value={selectedSubject || ''}
+            onChange={e => setSelectedSubject(e.target.value)}
+            className="w-full px-4 py-3 bg-gray-50 border-none rounded-xl font-bold text-gray-700 focus:ring-2 focus:ring-success/20 outline-none"
+          >
+            <option value="">اختار الدورة...</option>
+            {Array.from(new Set(allRoster.filter(s => s.registration_type === 'TRAINING_COURSE').map(s => s.subject_name))).map(c => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        </div>
       )}
     </div>
   );

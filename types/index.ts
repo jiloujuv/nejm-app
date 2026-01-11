@@ -1,4 +1,4 @@
-export type RegistrationType = 'SUPPORT_LESSONS' | 'CONVERSATION';
+export type RegistrationType = 'SUPPORT_LESSONS' | 'CONVERSATION' | 'TRAINING_COURSE';
 export type Phase = 'PRIMARY' | 'MIDDLE' | 'SECONDARY';
 export type ConversationGroup = 'KIDS' | 'ADULTS';
 export type Language = 'الإنجليزية' | 'الفرنسية' | 'الألمانية' | 'الإسبانية' | 'الروسية' | 'التركية';
@@ -20,6 +20,22 @@ export const ACADEMIC_MAP = {
   MIDDLE: ['أولى', 'ثانية', 'ثالثة', 'رابعة'],
   SECONDARY: ['أولى', 'ثانية', 'ثالثة']
 };
+
+export interface Course {
+  id: string;
+  name: string;
+  type: RegistrationType;
+  description?: string;
+  default_price?: number;
+  duration_type?: 'INTENSIVE' | 'LONG';
+  duration_days?: number;
+  duration_months?: number;
+  sessions_per_week?: number;
+  status?: 'ACTIVE' | 'PROGRAMMED' | 'INACTIVE';
+  start_date?: string;
+  end_date?: string;
+  created_at?: string;
+}
 
 export interface UserProfile {
   id: string;
@@ -71,8 +87,11 @@ export interface Teacher {
   expertise_phases: Phase[];
   expertise_years?: number;
   expertise_languages: Language[];
+  expertise_training_courses?: string[];
   max_weekly_hours?: number;
-  default_percentage: number; // Default payout percentage (e.g., 50)
+  default_percentage: number;
+  payout_method: 'PERCENTAGE' | 'PER_SESSION' | 'PER_HOUR' | 'TOTAL_DIV_3' | 'TOTAL_MINUS_EXP_DIV_2';
+  payout_value?: number; // Numeric value for Percentage, Per Session, or Per Hour
   created_at?: string;
 }
 
@@ -88,6 +107,7 @@ export interface TeacherEarning {
   teacher_id: string;
   teacher_name: string;
   subject_name: string;
+  registration_type?: 'SUPPORT_LESSONS' | 'CONVERSATION' | 'TRAINING_COURSE';
   phase?: Phase;
   student_count: number;
   sessions_count: number;
@@ -97,20 +117,49 @@ export interface TeacherEarning {
   classes_taught: number;
   target_sessions: number;
   is_complete: boolean;
+  is_complete_payout?: boolean; // For training milestones
   is_paid: boolean;
   paid_at?: string;
   payment_id?: string;
+  payout_method?: 'PERCENTAGE' | 'PER_SESSION' | 'PER_HOUR' | 'TOTAL_DIV_3' | 'TOTAL_MINUS_EXP_DIV_2';
+  payout_value?: number;
+  advance_amount?: number;
+  net_amount?: number;
+}
+
+export interface DailyHandover {
+  handover_date: string;
+  total_collected: number;
+  is_received: boolean;
+  received_at?: string;
+}
+
+export interface DailyAccounting {
+  date: string;
+  end_date?: string;
+  student_payments: number;
+  cash_in: number;
+  cash_out: number;
+  net_balance: number;
+  handover?: DailyHandover;
+  handover_summary?: {
+    total_confirmed: number;
+    days_pending: number;
+  };
 }
 
 export interface CashTransaction {
   id: string;
   type: 'IN' | 'OUT';
-  staff_id: string;
+  staff_id?: string;
+  teacher_id?: string;
   amount: number;
   purpose: string;
   transaction_date: string;
+  is_advance?: boolean;
   created_at?: string;
   staff?: Staff;
+  teacher?: Teacher;
 }
 
 export interface CashSummary {
@@ -260,4 +309,7 @@ export interface StaffEarning {
   total_earned: number;
   is_paid: boolean;
   paid_at?: string;
+  payment_id?: string;
+  advance_amount?: number;
+  net_amount?: number;
 }

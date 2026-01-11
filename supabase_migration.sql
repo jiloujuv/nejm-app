@@ -5,6 +5,7 @@
 
 -- 1. [CLEANUP] Remove previous logic to avoid conflicts
 DROP TRIGGER IF EXISTS trg_attendance_accounting ON attendance;
+DROP TRIGGER IF EXISTS trg_attendance_accounting_v5 ON attendance;
 DROP FUNCTION IF EXISTS fn_attendance_accounting;
 DROP FUNCTION IF EXISTS delete_student_cascade;
 DROP FUNCTION IF EXISTS confirm_payment_v4;
@@ -19,6 +20,9 @@ ALTER TABLE student_subjects ADD COLUMN IF NOT EXISTS payment_status TEXT DEFAUL
 -- attendance
 ALTER TABLE attendance DROP COLUMN IF EXISTS student_id; -- Now linked via student_subject_id
 ALTER TABLE attendance ADD COLUMN IF NOT EXISTS student_subject_id UUID REFERENCES student_subjects(id) ON DELETE CASCADE;
+-- cash_transactions
+ALTER TABLE cash_transactions ADD COLUMN IF NOT EXISTS teacher_id UUID REFERENCES teachers(id) ON DELETE SET NULL;
+ALTER TABLE cash_transactions ADD COLUMN IF NOT EXISTS is_advance BOOLEAN DEFAULT FALSE;
 
 -- 3. [CONSTRAINTS] Standardized Upsert logic
 ALTER TABLE attendance DROP CONSTRAINT IF EXISTS unique_attendance_v5;
@@ -108,13 +112,37 @@ ALTER TABLE schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE teachers ENABLE ROW LEVEL SECURITY;
 
 -- Allow all (anon)
+DROP POLICY IF EXISTS "Public Students" ON students;
 CREATE POLICY "Public Students" ON students FOR ALL TO anon USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public Subjects" ON student_subjects;
 CREATE POLICY "Public Subjects" ON student_subjects FOR ALL TO anon USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public Attendance" ON attendance;
 CREATE POLICY "Public Attendance" ON attendance FOR ALL TO anon USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public Payments" ON payments;
 CREATE POLICY "Public Payments" ON payments FOR ALL TO anon USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public Schedules" ON schedules;
 CREATE POLICY "Public Schedules" ON schedules FOR ALL TO anon USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Public Teachers" ON teachers;
 CREATE POLICY "Public Teachers" ON teachers FOR ALL TO anon USING (true) WITH CHECK (true);
 
 -- Permissions
 GRANT EXECUTE ON FUNCTION confirm_payment TO anon;
 GRANT EXECUTE ON FUNCTION delete_student_cascade_v5 TO anon;
+
+-- [COLLECTION] Daily Handovers Table
+CREATE TABLE IF NOT EXISTS daily_handovers (
+    handover_date DATE PRIMARY KEY,
+    total_collected NUMERIC NOT NULL,
+    is_received BOOLEAN DEFAULT FALSE,
+    received_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+ALTER TABLE daily_handovers ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Public Handovers" ON daily_handovers;
+CREATE POLICY "Public Handovers" ON daily_handovers FOR ALL TO anon USING (true) WITH CHECK (true);

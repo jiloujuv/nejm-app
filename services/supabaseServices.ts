@@ -23,7 +23,11 @@ import {
   StaffEarning,
   CashTransaction,
   CashSummary,
+  DailyHandover,
+  DailyAccounting,
   Phase,
+  Course,
+  RegistrationType
 } from '../types';
 
 /**
@@ -468,9 +472,12 @@ export const getSuggestedTeachers = async (params: {
       if (params.registration_type === 'SUPPORT_LESSONS') {
         return t.expertise_subjects.includes(params.subject_name) &&
           t.expertise_phases.includes(params.phase);
-      } else {
+      } else if (params.registration_type === 'CONVERSATION') {
         return t.expertise_languages.includes(params.subject_name);
+      } else if (params.registration_type === 'TRAINING_COURSE') {
+        return t.expertise_training_courses?.includes(params.subject_name);
       }
+      return false;
     });
 
     const results = await Promise.all(filtered.map(async t => {
@@ -841,23 +848,43 @@ export const getTeacherEarnings = async (month: string): Promise<TeacherEarning[
       return [];
     }
 
-    // 2. Fetch payment records for this month
-    const { data: payments } = await supabase
+    // 2. Fetch ALL payment records to track history and milestones
+    const { data: allPayments } = await supabase
       .from('teacher_payments')
       .select('*')
-      .eq('month', month);
+      .order('month', { ascending: false });
 
-    // 3. Determine safe date range for attendance
+    // 3. Determine date range
     const [year, m] = month.split('-').map(Number);
-    const startDate = `${month}-01`;
-    const endDate = m === 12 ? `${year + 1}-01-01` : `${year}-${String(m + 1).padStart(2, '0')}-01`;
+    const currentMonthStart = `${month}-01`;
+    const requestedMonthEnd = m === 12 ? `${year + 1}-01-01` : `${year}-${String(m + 1).padStart(2, '0')}-01`;
 
-    // 4. Fetch attendance with dates
+    // To handle training milestones across months, we need attendance from the last payment
+    // However, to keep it simple and performant, we'll fetch from a reasonable look-back
+    // or better: dynamically calculate the earliest unpaid month among these teachers
+    const safePayments = allPayments || [];
+    let earliestUnpaidDate = currentMonthStart;
+
+    allTeachers.forEach(t => {
+      const lastPayment = safePayments.find(p => p.teacher_id === t.id && p.is_paid);
+      if (lastPayment) {
+        // If last payment was Jan, we need everything from Feb onwards
+        const [py, pm] = lastPayment.month.split('-').map(Number);
+        const nextMonth = pm === 12 ? `${py + 1}-01-01` : `${py}-${String(pm + 1).padStart(2, '0')}-01`;
+        if (nextMonth < earliestUnpaidDate) earliestUnpaidDate = nextMonth;
+      } else {
+        // No payments ever, look back 6 months for safety
+        const sixMonthsAgo = new Date(year, m - 7, 1).toISOString().slice(0, 7) + "-01";
+        if (sixMonthsAgo < earliestUnpaidDate) earliestUnpaidDate = sixMonthsAgo;
+      }
+    });
+
+    // 4. Fetch attendance with expanded dates
     const { data: attendanceData, error: attError } = await supabase
       .from('attendance')
       .select('student_subject_id, attendance_date')
-      .gte('attendance_date', startDate)
-      .lt('attendance_date', endDate);
+      .gte('attendance_date', earliestUnpaidDate)
+      .lt('attendance_date', requestedMonthEnd);
 
     if (attError) console.warn("Najm Service: Attendance fetch warning:", attError.message);
 
@@ -868,9 +895,29 @@ export const getTeacherEarnings = async (month: string): Promise<TeacherEarning[
 
     if (subError) console.warn("Najm Service: Subjects fetch warning:", subError.message);
 
+    // 6. Fetch schedule (for hourly calculation)
+    const { data: scheduleData } = await supabase
+      .from('schedule')
+      .select('*');
+
+    // 7. Fetch all available courses (Source of truth for training targets)
+    const { data: courseDefinitions } = await supabase
+      .from('courses')
+      .select('*');
+
+    // 8. Fetch salary advances for teachers
+    const { data: advancesData } = await supabase
+      .from('cash_transactions')
+      .select('*')
+      .eq('is_advance', true)
+      .gte('transaction_date', currentMonthStart)
+      .lt('transaction_date', requestedMonthEnd);
+
     const safeAttendance = attendanceData || [];
     const safeSubjects = subjects || [];
-    const safePayments = payments || [];
+    const safeSchedule = scheduleData || [];
+    const safeCourseDefs = courseDefinitions || [];
+    const safeAdvances = advancesData || [];
 
     const earningsMap: Record<string, TeacherEarning> = {};
 
@@ -878,7 +925,9 @@ export const getTeacherEarnings = async (month: string): Promise<TeacherEarning[
     allTeachers.forEach(teacher => {
       // Find subjects this teacher is assigned to
       const teacherSubjects = safeSubjects.filter(s => s.teacher_id === teacher.id);
-      const teacherPayment = safePayments.find(p => p.teacher_id === teacher.id);
+      const teacherSessionPayments = safePayments.filter(p => p.teacher_id === teacher.id && p.is_paid);
+      const lastPaidMonth = teacherSessionPayments.length > 0 ? teacherSessionPayments[0].month : null;
+      const teacherPaymentForRequestedMonth = safePayments.find(p => p.teacher_id === teacher.id && p.month === month);
 
       if (teacherSubjects.length === 0) {
         // Teacher has no subjects yet
@@ -896,14 +945,16 @@ export const getTeacherEarnings = async (month: string): Promise<TeacherEarning[
           classes_taught: 0,
           target_sessions: 4,
           is_complete: false,
-          is_paid: !!teacherPayment,
-          paid_at: teacherPayment?.paid_at
+          is_paid: !!teacherPaymentForRequestedMonth,
+          paid_at: teacherPaymentForRequestedMonth?.paid_at,
+          payout_method: teacher.payout_method || 'PERCENTAGE',
+          payout_value: teacher.payout_value || teacher.default_percentage || 50
         };
       } else {
         // Group by subject/phase
         const subjectsGrouped: Record<string, any> = {};
         teacherSubjects.forEach(s => {
-          const sKey = `${s.subject_name}-${s.phase || 'N/A'}`;
+          const sKey = `${s.subject_name}-${s.phase || 'N/A'}-${s.registration_type}`;
           if (!subjectsGrouped[sKey]) subjectsGrouped[sKey] = [];
           subjectsGrouped[sKey].push(s);
         });
@@ -920,54 +971,134 @@ export const getTeacherEarnings = async (month: string): Promise<TeacherEarning[
           // To calculate unique teaching sessions for this subject group
           const uniqueDates = new Set<string>();
 
+          // Determine the filtering window for this specific subject
+          // For Training Courses: From last payment to requested month end
+          // For Others: strictly within requested month
+          let subjectStartDate = currentMonthStart;
+          if (firstSub.registration_type === 'TRAINING_COURSE') {
+            if (lastPaidMonth) {
+              const [ly, lm] = lastPaidMonth.split('-').map(Number);
+              subjectStartDate = lm === 12 ? `${ly + 1}-01-01` : `${ly}-${String(lm + 1).padStart(2, '0')}-01`;
+              // If last paid month is actually contemporary or future (rare), fallback to current month
+              if (subjectStartDate > currentMonthStart) subjectStartDate = currentMonthStart;
+            } else {
+              subjectStartDate = '2000-01-01'; // Beginning of time for unpaid
+            }
+          }
+
           subs.forEach((sub: any) => {
-            const studentAttendances = safeAttendance.filter(a => a.student_subject_id === sub.id);
+            const studentAttendances = safeAttendance.filter(a =>
+              a.student_subject_id === sub.id &&
+              a.attendance_date >= subjectStartDate &&
+              a.attendance_date < requestedMonthEnd
+            );
             const sessions = studentAttendances.length;
 
             studentAttendances.forEach(a => uniqueDates.add(a.attendance_date));
 
-            const percentage = sub.teacher_percentage !== null && sub.teacher_percentage !== undefined
-              ? sub.teacher_percentage
-              : (teacher.default_percentage || 50);
-
-            // Revenue calculation: Proportional to monthly limit
-            // IMPORTANT: Uses total_amount (Original Price) - Discount does not affect teacher
+            // Revenue calculation: Proportional (Milestone based for training)
             const revenue = (sessions / (sub.monthly_sessions_limit || 4)) * sub.total_amount;
-            const earned = revenue * (percentage / 100);
 
             studentCount += 1;
             sessionsCount += sessions;
             totalRevenue += revenue;
-            earnedAmount += earned;
           });
 
           const classesTaught = uniqueDates.size;
-          const targetSessions = firstSub.monthly_sessions_limit || 4;
+
+          // Determine target sessions more robustly
+          let targetSessions = firstSub.monthly_sessions_limit || 4;
+          if (firstSub.registration_type === 'TRAINING_COURSE') {
+            const courseDef = safeCourseDefs.find(c => c.name === firstSub.subject_name);
+            if (courseDef) {
+              if (courseDef.duration_type === 'INTENSIVE') {
+                targetSessions = courseDef.duration_days || 1;
+              } else if (courseDef.duration_type === 'LONG') {
+                targetSessions = (courseDef.sessions_per_week || 2) * 4;
+              }
+            } else {
+              // Fallback to max among students if course not found
+              targetSessions = Math.max(...subs.map((s: any) => s.monthly_sessions_limit || 4));
+            }
+          }
+
+          const payoutMethod = teacher.payout_method || 'PERCENTAGE';
+          const payoutValue = (teacher.payout_value !== undefined && teacher.payout_value !== null)
+            ? teacher.payout_value
+            : (teacher.default_percentage || 50);
+
+          // Advanced Payout Calculation
+          if (payoutMethod === 'PERCENTAGE') {
+            subs.forEach((sub: any) => {
+              const studentAttendances = safeAttendance.filter(a =>
+                a.student_subject_id === sub.id &&
+                a.attendance_date >= subjectStartDate &&
+                a.attendance_date < requestedMonthEnd
+              );
+              const sessions = studentAttendances.length;
+              const percentage = sub.teacher_percentage !== null && sub.teacher_percentage !== undefined
+                ? sub.teacher_percentage
+                : payoutValue;
+              const revenue = (sessions / (sub.monthly_sessions_limit || 4)) * sub.total_amount;
+              earnedAmount += revenue * (percentage / 100);
+            });
+          } else if (payoutMethod === 'PER_SESSION') {
+            earnedAmount = classesTaught * payoutValue;
+          } else if (payoutMethod === 'PER_HOUR') {
+            const subSchedule = safeSchedule.filter(sc =>
+              sc.teacher_id === teacher.id &&
+              sc.subject_name === firstSub.subject_name &&
+              sc.phase === firstSub.phase
+            );
+            const averageDuration = subSchedule.length > 0
+              ? subSchedule.reduce((acc, curr) => acc + (curr.duration || 60), 0) / subSchedule.length
+              : 60;
+            earnedAmount = (classesTaught * averageDuration / 60) * payoutValue;
+          } else if (payoutMethod === 'TOTAL_DIV_3') {
+            earnedAmount = totalRevenue / 3;
+          } else if (payoutMethod === 'TOTAL_MINUS_EXP_DIV_2') {
+            earnedAmount = totalRevenue / 2; // Defaulting to 1/2 of revenue if no expenses defined
+          }
 
           earningsMap[key] = {
             teacher_id: teacher.id,
             teacher_name: teacher.full_name,
             subject_name: firstSub.subject_name,
+            registration_type: firstSub.registration_type,
             phase: firstSub.phase,
             student_count: studentCount,
             sessions_count: sessionsCount,
             total_revenue: totalRevenue,
-            teacher_percentage: firstSub.teacher_percentage || teacher.default_percentage || 50,
+            teacher_percentage: payoutValue,
             earned_amount: earnedAmount,
             classes_taught: classesTaught,
             target_sessions: targetSessions,
             is_complete: classesTaught >= targetSessions,
-            is_paid: !!teacherPayment,
-            paid_at: teacherPayment?.paid_at,
-            payment_id: teacherPayment?.id
+            is_paid: !!teacherPaymentForRequestedMonth,
+            paid_at: teacherPaymentForRequestedMonth?.paid_at,
+            payment_id: teacherPaymentForRequestedMonth?.id,
+            payout_method: payoutMethod,
+            payout_value: payoutValue
           };
         });
       }
     });
 
     const result = Object.values(earningsMap);
-    console.log(`Najm Service: Successfully generated ${result.length} earning entries.`);
-    return result;
+
+    // Add advances to each teacher's record
+    const finalResult = result.map(e => {
+      const teacherAdvances = safeAdvances.filter(adv => adv.teacher_id === e.teacher_id);
+      const totalAdvance = teacherAdvances.reduce((acc, curr) => acc + Number(curr.amount), 0);
+      return {
+        ...e,
+        advance_amount: totalAdvance,
+        net_amount: e.earned_amount - totalAdvance
+      };
+    });
+
+    console.log(`Najm Service: Successfully generated ${finalResult.length} earning entries with advance calculations.`);
+    return finalResult;
   } catch (error: any) {
     console.error("Najm Service: Critical error in getTeacherEarnings:", error.message);
     return []; // Return empty array instead of throwing to prevent UI crash
@@ -1024,9 +1155,11 @@ export const markTeacherAsPaid = async (
   }
 };
 
-export const updateTeacherPayment = async (paymentId: string, amount: number): Promise<void> => {
+export const updateTeacherPayment = async (paymentId: string, amount: number, paidAt?: string): Promise<void> => {
   try {
-    const { error } = await supabase.from('teacher_payments').update({ amount }).eq('id', paymentId);
+    const updates: any = { amount };
+    if (paidAt) updates.paid_at = paidAt;
+    const { error } = await supabase.from('teacher_payments').update(updates).eq('id', paymentId);
     if (error) throw error;
   } catch (error: any) {
     console.error("Najm Service: updateTeacherPayment failed", error.message);
@@ -1161,17 +1294,32 @@ export const getStaffEarnings = async (month: string): Promise<StaffEarning[]> =
       .eq('month', month);
     if (pError) throw pError;
 
+    const { data: advances, error: advError } = await supabase
+      .from('cash_transactions')
+      .select('*')
+      .eq('is_advance', true)
+      .gte('transaction_date', startDate)
+      .lt('transaction_date', endDate);
+    if (advError) throw advError;
+
     return staff.map(s => {
       const payment = payments.find(p => p.staff_id === s.id);
+      const staffAdvances = (advances || []).filter(adv => adv.staff_id === s.id);
+      const totalAdvance = staffAdvances.reduce((acc, curr) => acc + Number(curr.amount), 0);
+      const totalEarned = s.daily_rate || 0;
+
       return {
         staff_id: s.id,
         staff_name: s.full_name,
         role: s.role,
         daily_rate: s.daily_rate,
         present_days: 30, // Representing a full month
-        total_earned: s.daily_rate, // Salary is fixed regardless of attendance
+        total_earned: totalEarned,
+        advance_amount: totalAdvance,
+        net_amount: totalEarned - totalAdvance,
         is_paid: !!payment,
-        paid_at: payment?.paid_at
+        paid_at: payment?.paid_at,
+        payment_id: payment?.id
       };
     });
   } catch (error: any) {
@@ -1213,6 +1361,28 @@ export const markStaffAsPaid = async (
   } catch (error: any) {
     console.error("Najm Service: markStaffAsPaid failed", error.message);
     return false;
+  }
+};
+
+export const updateStaffPayment = async (paymentId: string, amount: number, paidAt?: string): Promise<void> => {
+  try {
+    const updates: any = { amount };
+    if (paidAt) updates.paid_at = paidAt;
+    const { error } = await supabase.from('staff_payments').update(updates).eq('id', paymentId);
+    if (error) throw error;
+  } catch (error: any) {
+    console.error("Najm Service: updateStaffPayment failed", error.message);
+    throw error;
+  }
+};
+
+export const deleteStaffPayment = async (paymentId: string): Promise<void> => {
+  try {
+    const { error } = await supabase.from('staff_payments').delete().eq('id', paymentId);
+    if (error) throw error;
+  } catch (error: any) {
+    console.error("Najm Service: deleteStaffPayment failed", error.message);
+    throw error;
   }
 };
 
@@ -1298,7 +1468,7 @@ export const checkStaffPaymentWaitTimes = async (): Promise<void> => {
 export const getCashTransactions = async (): Promise<CashTransaction[]> => {
   const { data, error } = await supabase
     .from('cash_transactions')
-    .select('*, staff:staff(*)')
+    .select('*, staff:staff(*), teacher:teachers(*)')
     .order('transaction_date', { ascending: false })
     .order('created_at', { ascending: false });
 
@@ -1309,7 +1479,7 @@ export const getCashTransactions = async (): Promise<CashTransaction[]> => {
   return data || [];
 };
 
-export const createCashTransaction = async (transaction: Omit<CashTransaction, 'id' | 'created_at' | 'staff'>): Promise<void> => {
+export const createCashTransaction = async (transaction: Omit<CashTransaction, 'id' | 'created_at' | 'staff' | 'teacher'>): Promise<void> => {
   const { error } = await supabase.from('cash_transactions').insert([transaction]);
   if (error) {
     console.error("Najm Service: createCashTransaction failed", error.message);
@@ -1318,7 +1488,8 @@ export const createCashTransaction = async (transaction: Omit<CashTransaction, '
 };
 
 export const updateCashTransaction = async (id: string, updates: Partial<CashTransaction>): Promise<void> => {
-  const { error } = await supabase.from('cash_transactions').update(updates).eq('id', id);
+  const { staff, teacher, ...payload } = updates as any;
+  const { error } = await supabase.from('cash_transactions').update(payload).eq('id', id);
   if (error) {
     console.error("Najm Service: updateCashTransaction failed", error.message);
     throw error;
@@ -1353,4 +1524,132 @@ export const getCashSummary = async (): Promise<CashSummary> => {
     ...summary,
     balance: summary.totalIn - summary.totalOut
   };
+};
+
+// --- Course Management Services ---
+
+export const getAvailableCourses = async (type?: RegistrationType): Promise<Course[]> => {
+  let query = supabase.from('available_courses').select('*').order('name');
+  if (type) query = query.eq('type', type);
+
+  const { data, error } = await query;
+  if (error) {
+    console.warn("Najm Service: getAvailableCourses skipped (Table may not exist):", error.message);
+    return [];
+  }
+  return data || [];
+};
+
+export const createAvailableCourse = async (course: Omit<Course, 'id' | 'created_at'>): Promise<Course> => {
+  const { data, error } = await supabase.from('available_courses').insert([course]).select().single();
+  if (error) {
+    console.error("Najm Service: createAvailableCourse failed", error.message);
+    throw error;
+  }
+  return data;
+};
+
+export const updateAvailableCourse = async (id: string, updates: Partial<Course>): Promise<Course> => {
+  const { data, error } = await supabase.from('available_courses').update(updates).eq('id', id).select().single();
+  if (error) {
+    console.error("Najm Service: updateAvailableCourse failed", error.message);
+    throw error;
+  }
+  return data;
+};
+
+export const deleteAvailableCourse = async (id: string): Promise<void> => {
+  const { error } = await supabase.from('available_courses').delete().eq('id', id);
+  if (error) {
+    console.error("Najm Service: deleteAvailableCourse failed", error.message);
+    throw error;
+  }
+};
+
+// --- Daily Collection Services ---
+
+export const getDailyAccounting = async (startDate: string, endDate?: string, filterType?: RegistrationType | 'ALL'): Promise<DailyAccounting> => {
+  try {
+    const finalEndDate = endDate || startDate;
+
+    // Calculate dateAfterEnd for LT comparison in TIMESTAMPTZ fields
+    const nextDate = new Date(finalEndDate);
+    nextDate.setDate(nextDate.getDate() + 1);
+    const dateAfterEnd = nextDate.toISOString().split('T')[0];
+
+    // 1. Fetch Student Payments
+    let paymentsQuery = supabase
+      .from('payments')
+      .select('amount, student_subjects!inner(registration_type)')
+      .gte('created_at', `${startDate}T00:00:00`)
+      .lt('created_at', `${dateAfterEnd}T00:00:00`);
+
+    if (filterType && filterType !== 'ALL') {
+      paymentsQuery = paymentsQuery.eq('student_subjects.registration_type', filterType);
+    }
+
+    const { data: payments } = await paymentsQuery;
+
+    const studentPaymentsTotal = (payments || []).reduce((acc, curr) => acc + Number(curr.amount), 0);
+
+    // 2. Fetch Cash Transactions
+    const { data: cashTrx } = await supabase
+      .from('cash_transactions')
+      .select('*')
+      .gte('transaction_date', startDate)
+      .lte('transaction_date', finalEndDate);
+
+    const cashIn = (cashTrx || []).filter(t => t.type === 'IN').reduce((acc, curr) => acc + Number(curr.amount), 0);
+    const cashOut = (cashTrx || []).filter(t => t.type === 'OUT').reduce((acc, curr) => acc + Number(curr.amount), 0);
+
+    // 3. Fetch Handover Status (Aggregated for range)
+    const { data: handovers } = await supabase
+      .from('daily_handovers')
+      .select('*')
+      .gte('handover_date', startDate)
+      .lte('handover_date', finalEndDate);
+
+    const totalConfirmed = (handovers || []).filter(h => h.is_received).reduce((acc, curr) => acc + Number(curr.total_collected), 0);
+
+    // Calculate how many distinct days are in the range to find pending ones
+    const start = new Date(startDate);
+    const end = new Date(finalEndDate);
+    const daysInRange = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+    const confirmedCount = (handovers || []).filter(h => h.is_received).length;
+
+    return {
+      date: startDate,
+      end_date: finalEndDate,
+      student_payments: studentPaymentsTotal,
+      cash_in: cashIn,
+      cash_out: cashOut,
+      net_balance: studentPaymentsTotal + cashIn - cashOut,
+      handover: startDate === finalEndDate ? (handovers?.[0] || undefined) : undefined,
+      handover_summary: {
+        total_confirmed: totalConfirmed,
+        days_pending: daysInRange - confirmedCount
+      }
+    };
+  } catch (error: any) {
+    console.error("Najm Service: getDailyAccounting failed", error.message);
+    throw error;
+  }
+};
+
+export const confirmDailyHandover = async (date: string, amount: number): Promise<void> => {
+  try {
+    const { error } = await supabase
+      .from('daily_handovers')
+      .upsert({
+        handover_date: date,
+        total_collected: amount,
+        is_received: true,
+        received_at: new Date().toISOString()
+      });
+
+    if (error) throw error;
+  } catch (error: any) {
+    console.error("Najm Service: confirmDailyHandover failed", error.message);
+    throw error;
+  }
 };

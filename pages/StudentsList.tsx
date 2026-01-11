@@ -27,9 +27,10 @@ import {
   updateStudent,
   markPaymentAsPaid,
   getTeachers,
-  getStaff
+  getStaff,
+  getAvailableCourses
 } from '../services/supabaseServices';
-import { Student, StudentSubject, Teacher, Staff, ACADEMIC_MAP, PHASE_SUBJECTS, SUPPORT_SUBJECTS, CONVERSATION_LANGUAGES, CONVERSATION_LEVELS, Phase, Level, ConversationGroup, Language } from '../types';
+import { Student, StudentSubject, Teacher, Staff, Course, ACADEMIC_MAP, PHASE_SUBJECTS, SUPPORT_SUBJECTS, CONVERSATION_LANGUAGES, CONVERSATION_LEVELS, Phase, Level, ConversationGroup, Language } from '../types';
 
 const SubjectCard: React.FC<{
   sub: StudentSubject;
@@ -44,8 +45,8 @@ const SubjectCard: React.FC<{
     <div className="flex flex-col gap-2 p-4 bg-white rounded-2xl border border-gray-100 shadow-sm group hover:border-najmPurple/20 transition-all animate-in zoom-in-95">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className={`p-2 rounded-lg ${isSupport ? 'bg-najmPurple/10 text-najmPurple' : 'bg-najmOrange/10 text-najmOrange'}`}>
-            {isSupport ? <GraduationCap size={16} /> : <Languages size={16} />}
+          <div className={`p-2 rounded-lg ${sub.registration_type === 'SUPPORT_LESSONS' ? 'bg-najmPurple/10 text-najmPurple' : sub.registration_type === 'CONVERSATION' ? 'bg-najmOrange/10 text-najmOrange' : 'bg-success/10 text-success'}`}>
+            {sub.registration_type === 'SUPPORT_LESSONS' ? <GraduationCap size={16} /> : sub.registration_type === 'CONVERSATION' ? <Languages size={16} /> : <BookOpen size={16} />}
           </div>
           <div>
             <span className="text-xs font-black block leading-none">{sub.subject_name}</span>
@@ -71,7 +72,7 @@ const SubjectCard: React.FC<{
       </div>
 
       <div className="text-[9px] text-gray-400 font-bold flex justify-between border-t border-gray-50 pt-2">
-        <span>{sub.phase ? sub.phase : (sub.conversation_group === 'KIDS' ? 'صغار' : 'كبار')}</span>
+        <span>{sub.phase ? sub.phase : (sub.registration_type === 'TRAINING_COURSE' ? 'دورة تكوينية' : (sub.conversation_group === 'KIDS' ? 'صغار' : 'كبار'))}</span>
         {sub.school_year && <span>{sub.school_year}</span>}
         {sub.level && <span>Lvl: {sub.level}</span>}
       </div>
@@ -82,9 +83,10 @@ const SubjectCard: React.FC<{
 const StudentsList: React.FC = () => {
   const [students, setStudents] = useState<Student[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [availableCourses, setAvailableCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState<'ALL' | 'SUPPORT' | 'CONVERSATION'>('ALL');
+  const [activeTab, setActiveTab] = useState<'ALL' | 'SUPPORT' | 'CONVERSATION' | 'TRAINING'>('ALL');
 
   // Filtering states
   const [selectedPhase, setSelectedPhase] = useState<Phase | 'ALL'>('ALL');
@@ -92,6 +94,7 @@ const StudentsList: React.FC = () => {
   const [selectedLanguage, setSelectedLanguage] = useState<Language | 'ALL'>('ALL');
   const [selectedSubject, setSelectedSubject] = useState<string>('ALL');
   const [selectedLevel, setSelectedLevel] = useState<Level | 'ALL'>('ALL');
+  const [selectedTrainingCourse, setSelectedTrainingCourse] = useState<string>('ALL');
 
   // Modal states
   const [editModal, setEditModal] = useState<{ open: boolean; subject: StudentSubject | null }>({ open: false, subject: null });
@@ -102,9 +105,14 @@ const StudentsList: React.FC = () => {
 
   const fetchData = async () => {
     setLoading(true);
-    const [sData, tData] = await Promise.all([getStudents(), getTeachers()]);
+    const [sData, tData, cData] = await Promise.all([
+      getStudents(),
+      getTeachers(),
+      getAvailableCourses('TRAINING_COURSE')
+    ]);
     setStudents(sData);
     setTeachers(tData);
+    setAvailableCourses(cData);
     setLoading(false);
   };
 
@@ -130,6 +138,7 @@ const StudentsList: React.FC = () => {
     total: students.length,
     support: students.filter(s => s.subjects?.some(sub => sub.registration_type === 'SUPPORT_LESSONS')).length,
     conversation: students.filter(s => s.subjects?.some(sub => sub.registration_type === 'CONVERSATION')).length,
+    training: students.filter(s => s.subjects?.some(sub => sub.registration_type === 'TRAINING_COURSE')).length,
     unpaid: students.filter(s => s.subjects?.some(sub => sub.payment_status !== 'PAID')).length
   };
 
@@ -154,6 +163,11 @@ const StudentsList: React.FC = () => {
 
       if (selectedLanguage !== 'ALL' && !convSubjects.some(sub => sub.language === selectedLanguage)) return false;
       if (selectedLevel !== 'ALL' && !convSubjects.some(sub => sub.level === selectedLevel)) return false;
+    } else if (activeTab === 'TRAINING') {
+      const trainingSubjects = s.subjects?.filter(sub => sub.registration_type === 'TRAINING_COURSE') || [];
+      if (trainingSubjects.length === 0) return false;
+
+      if (selectedTrainingCourse !== 'ALL' && !trainingSubjects.some(sub => sub.subject_name === selectedTrainingCourse)) return false;
     }
 
     return true;
@@ -207,6 +221,7 @@ const StudentsList: React.FC = () => {
             <button onClick={() => setActiveTab('ALL')} className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all ${activeTab === 'ALL' ? 'bg-white text-najmPurple shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>الكل</button>
             <button onClick={() => setActiveTab('SUPPORT')} className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all ${activeTab === 'SUPPORT' ? 'bg-white text-najmPurple shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>دروس الدعم</button>
             <button onClick={() => setActiveTab('CONVERSATION')} className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all ${activeTab === 'CONVERSATION' ? 'bg-white text-najmPurple shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>المحادثة</button>
+            <button onClick={() => setActiveTab('TRAINING')} className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all ${activeTab === 'TRAINING' ? 'bg-white text-najmPurple shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>الدورات</button>
           </div>
 
           {/* Search */}
@@ -223,7 +238,7 @@ const StudentsList: React.FC = () => {
         </div>
 
         {/* Sub-Filters (Contextual) */}
-        {(activeTab === 'SUPPORT' || activeTab === 'CONVERSATION') && (
+        {(activeTab === 'SUPPORT' || activeTab === 'CONVERSATION' || activeTab === 'TRAINING') && (
           <div className="flex flex-wrap gap-4 pt-4 border-t border-gray-50 animate-in slide-in-from-top-4">
             <div className="flex items-center gap-2 text-gray-400 font-bold text-sm ml-4">
               <Filter size={16} /> تصفية متقدمة:
@@ -260,6 +275,15 @@ const StudentsList: React.FC = () => {
                 </select>
               </>
             )}
+
+            {activeTab === 'TRAINING' && (
+              <>
+                <select value={selectedTrainingCourse} onChange={e => setSelectedTrainingCourse(e.target.value)} className="px-4 py-2 bg-gray-50 border border-gray-100 rounded-xl text-xs font-black outline-none focus:border-najmPurple">
+                  <option value="ALL">كل الدورات التكوينية</option>
+                  {availableCourses.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                </select>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -288,7 +312,7 @@ const StudentsList: React.FC = () => {
                         <Users size={40} className="text-gray-200" />
                       </div>
                       <p className="text-xl font-black">لا يوجد نتائج تطابق بحثك</p>
-                      <button onClick={() => { setSearchTerm(''); setActiveTab('ALL'); setSelectedPhase('ALL'); setSelectedYear('ALL'); setSelectedSubject('ALL'); setSelectedLanguage('ALL'); setSelectedLevel('ALL'); }} className="text-najmPurple font-bold hover:underline">إعادة ضبط الفلاتر</button>
+                      <button onClick={() => { setSearchTerm(''); setActiveTab('ALL'); setSelectedPhase('ALL'); setSelectedYear('ALL'); setSelectedSubject('ALL'); setSelectedLanguage('ALL'); setSelectedLevel('ALL'); setSelectedTrainingCourse('ALL'); }} className="text-najmPurple font-bold hover:underline">إعادة ضبط الفلاتر</button>
                     </div>
                   </td>
                 </tr>
@@ -313,7 +337,7 @@ const StudentsList: React.FC = () => {
                   <td className="px-8 py-6 text-right">
                     <div className="flex flex-wrap gap-1.5 max-w-xs">
                       {s.subjects?.map(sub => (
-                        <div key={sub.id} className={`px-3 py-1 rounded-lg text-[9px] font-black border flex items-center gap-1.5 ${sub.registration_type === 'SUPPORT_LESSONS' ? 'bg-najmPurple/5 text-najmPurple border-najmPurple/10' : 'bg-najmOrange/5 text-najmOrange border-najmOrange/10'}`}>
+                        <div key={sub.id} className={`px-3 py-1 rounded-lg text-[9px] font-black border flex items-center gap-1.5 ${sub.registration_type === 'SUPPORT_LESSONS' ? 'bg-najmPurple/5 text-najmPurple border-najmPurple/10' : sub.registration_type === 'CONVERSATION' ? 'bg-najmOrange/5 text-najmOrange border-najmOrange/10' : 'bg-success/5 text-success border-success/10'}`}>
                           {sub.subject_name}
                           <button onClick={() => setPayModal({ open: true, subjects: [sub], title: `دفع: ${sub.subject_name} (${s.full_name})` })} className="hover:scale-110 transition-transform"><Wallet size={10} /></button>
                           <button onClick={() => setEditModal({ open: true, subject: sub })} className="hover:scale-110 transition-transform"><Edit2 size={10} /></button>
@@ -470,8 +494,12 @@ const EditSubjectModal: React.FC<{
   const filteredTeachers = teachers.filter(t => {
     if (subject.registration_type === 'SUPPORT_LESSONS') {
       return t.expertise_subjects.includes(subject.subject_name) && t.expertise_phases.includes(formData.phase!);
+    } else if (subject.registration_type === 'CONVERSATION') {
+      return t.expertise_languages.includes(subject.subject_name as Language);
+    } else {
+      // Training Courses
+      return t.expertise_training_courses?.includes(subject.subject_name);
     }
-    return t.expertise_languages.includes(subject.subject_name as Language);
   });
 
   const handleSave = async () => {
@@ -917,13 +945,15 @@ export const StudentDetailsModal: React.FC<{
                       <div key={sub.id} className="bg-white border border-gray-100 rounded-3xl p-5 shadow-sm hover:shadow-md transition-shadow group">
                         <div className="flex justify-between items-start mb-4">
                           <div className="flex items-center gap-3">
-                            <div className={`p-2.5 rounded-2xl ${isSupport ? 'bg-najmPurple/10 text-najmPurple' : 'bg-najmOrange/10 text-najmOrange'}`}>
-                              {isSupport ? <GraduationCap size={20} /> : <Languages size={20} />}
+                            <div className={`p-2.5 rounded-2xl ${sub.registration_type === 'SUPPORT_LESSONS' ? 'bg-najmPurple/10 text-najmPurple' : sub.registration_type === 'CONVERSATION' ? 'bg-najmOrange/10 text-najmOrange' : 'bg-success/10 text-success'}`}>
+                              {sub.registration_type === 'SUPPORT_LESSONS' ? <GraduationCap size={20} /> : sub.registration_type === 'CONVERSATION' ? <Languages size={20} /> : <BookOpen size={20} />}
                             </div>
                             <div>
                               <h4 className="font-black text-gray-800 tracking-tight leading-none">{sub.subject_name}</h4>
                               <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase">
-                                {isSupport ? `${sub.phase} - ${sub.school_year}` : `${sub.language} - ${sub.level}`}
+                                {sub.registration_type === 'SUPPORT_LESSONS' ? `${sub.phase} - ${sub.school_year}` :
+                                  sub.registration_type === 'CONVERSATION' ? `${sub.language} - ${sub.level}` :
+                                    'دورة تكوينية'}
                               </p>
                             </div>
                           </div>

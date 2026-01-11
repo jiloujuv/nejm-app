@@ -13,9 +13,10 @@ import {
   AlertCircle,
   CreditCard,
   Plus,
-  Search
+  Search,
+  Star
 } from 'lucide-react';
-import { createStudentWithSubjects, getTeachers, getStaff } from '../../services/supabaseServices';
+import { createStudentWithSubjects, getTeachers, getStaff, getAvailableCourses } from '../../services/supabaseServices';
 import {
   RegistrationType,
   Phase,
@@ -27,7 +28,8 @@ import {
   PHASE_SUBJECTS,
   CONVERSATION_LANGUAGES,
   Teacher,
-  Staff
+  Staff,
+  Course
 } from '../../types';
 
 interface SubjectDetail {
@@ -41,6 +43,11 @@ interface SubjectDetail {
   language?: Language;
   group?: ConversationGroup;
   level?: Level;
+  // Metadata for training courses
+  duration_type?: 'INTENSIVE' | 'LONG';
+  duration_days?: number;
+  duration_months?: number;
+  sessions_per_week?: number;
 }
 
 const RegistrationForm: React.FC = () => {
@@ -48,6 +55,7 @@ const RegistrationForm: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
+  const [availableCourses, setAvailableCourses] = useState<Course[]>([]);
   const [selectedStaffId, setSelectedStaffId] = useState('');
 
   // 1. Student Data
@@ -69,10 +77,12 @@ const RegistrationForm: React.FC = () => {
   useEffect(() => {
     getTeachers().then(setTeachers);
     getStaff().then(data => setStaff(data.filter(s => s.is_active)));
+    getAvailableCourses('TRAINING_COURSE').then(setAvailableCourses);
   }, []);
 
   const getSessionsLimit = (type: RegistrationType, group?: ConversationGroup, level?: Level) => {
     if (type === 'SUPPORT_LESSONS') return 4;
+    if (type === 'TRAINING_COURSE') return 4; // Better default for training
     if (group === 'KIDS') return 8;
     if (level === 'A1' || level === 'A2') return 8;
     if (level === 'B1' || level === 'B2') return 6;
@@ -85,34 +95,49 @@ const RegistrationForm: React.FC = () => {
       if (regType === 'SUPPORT_LESSONS') {
         return t.expertise_subjects.includes(sub.subject_name) &&
           t.expertise_phases.includes(phase);
-      } else {
+      } else if (regType === 'CONVERSATION') {
         return t.expertise_languages.includes(sub.subject_name as Language);
+      } else {
+        // Training Courses: Filter by course name in expertise_training_courses
+        return t.expertise_training_courses?.includes(sub.subject_name);
       }
     });
   };
 
-  const toggleSubjectSelection = (subjectName: string) => {
+  const toggleSubjectSelection = (subjectName: string, course?: Course) => {
     const exists = selectedSubjects.find(s => s.subject_name === subjectName);
     if (exists) {
       setSelectedSubjects(selectedSubjects.filter(s => s.subject_name !== subjectName));
     } else {
-      const total_amount = 0;
+      const total_amount = course?.default_price || 0;
       const newSubject: SubjectDetail = {
         subject_name: subjectName,
         sessions_limit: getSessionsLimit(regType),
-        payment_status: 'PAID', // Default to paid as per current UI toggle
+        payment_status: total_amount > 0 ? 'PAID' : 'PAID', // simplified
         total_amount,
         discount_amount: 0,
         paid_amount: total_amount,
-        teacher_id: ''
+        teacher_id: '',
+        duration_type: course?.duration_type,
+        duration_days: course?.duration_days,
+        duration_months: course?.duration_months,
+        sessions_per_week: course?.sessions_per_week
       };
+
+      if (regType === 'TRAINING_COURSE' && course) {
+        if (course.duration_type === 'INTENSIVE') {
+          newSubject.sessions_limit = course.duration_days || 1;
+        } else if (course.duration_type === 'LONG') {
+          newSubject.sessions_limit = (course.sessions_per_week || 2) * 4;
+        }
+      }
 
       if (regType === 'CONVERSATION') {
         newSubject.language = subjectName as Language;
         newSubject.group = 'ADULTS';
         newSubject.level = selectedSubjects.length > 0 ? selectedSubjects[0].level : 'A1';
         newSubject.sessions_limit = getSessionsLimit('CONVERSATION', newSubject.group, newSubject.level);
-        newSubject.total_amount = 0; // Default to 0 instead of 3500
+        newSubject.total_amount = 0;
         newSubject.paid_amount = 0;
       }
 
@@ -296,6 +321,7 @@ const RegistrationForm: React.FC = () => {
               >
                 <option value="SUPPORT_LESSONS">دروس الدعم الدراسي</option>
                 <option value="CONVERSATION">محادثة لغات أجنبية</option>
+                <option value="TRAINING_COURSE">دورة تكوينية مهنية</option>
               </select>
             </div>
 
@@ -331,16 +357,25 @@ const RegistrationForm: React.FC = () => {
                 <p className="text-sm font-bold text-orange-500">يرجى اختيار المستوى لكل لغة في الأسفل بعد اختيارها</p>
               </div>
             )}
+
+            {regType === 'TRAINING_COURSE' && (
+              <div className="md:col-span-2 space-y-2 animate-in slide-in-from-right flex items-center gap-3">
+                <div className="p-2 bg-najmPurple/10 text-najmPurple rounded-xl">
+                  <AlertCircle size={20} />
+                </div>
+                <p className="text-sm font-black text-najmPurple">برنامج تدريبي متخصص: اختر من الدورات المتوفرة في الأسفل</p>
+              </div>
+            )}
           </div>
         </section>
 
         {/* 3. Subjects Selection */}
         <section className="bg-white p-8 rounded-3xl shadow-sm border border-gray-100 space-y-6">
           <h2 className="text-xl font-bold text-najmPurple flex items-center gap-2 pb-2 border-b">
-            <GraduationCap size={20} /> 3. اختيار المواد واللغات
+            <GraduationCap size={20} /> 3. اختيار المواد واللغات والدورات
           </h2>
           <div className="flex flex-wrap gap-3">
-            {(regType === 'SUPPORT_LESSONS' ? PHASE_SUBJECTS[phase] : CONVERSATION_LANGUAGES).map(subject => {
+            {regType === 'SUPPORT_LESSONS' && PHASE_SUBJECTS[phase].map(subject => {
               const isSelected = selectedSubjects.some(s => s.subject_name === subject);
               return (
                 <button
@@ -356,6 +391,46 @@ const RegistrationForm: React.FC = () => {
                 </button>
               );
             })}
+
+            {regType === 'CONVERSATION' && CONVERSATION_LANGUAGES.map(subject => {
+              const isSelected = selectedSubjects.some(s => s.subject_name === subject);
+              return (
+                <button
+                  key={subject}
+                  type="button"
+                  onClick={() => toggleSubjectSelection(subject)}
+                  className={`px-6 py-3 rounded-2xl font-black transition-all border-2 flex items-center gap-2 ${isSelected
+                    ? 'bg-najmOrange text-white border-najmOrange shadow-lg'
+                    : 'bg-white text-gray-400 border-gray-100 hover:border-najmOrange/20 hover:text-najmOrange'
+                    }`}
+                >
+                  <Languages size={18} /> {subject}
+                </button>
+              );
+            })}
+
+            {regType === 'TRAINING_COURSE' && (
+              availableCourses.length === 0 ? (
+                <p className="text-gray-400 font-bold p-4 bg-gray-50 rounded-2xl w-full text-center">لا توجد دورات تدريبية متوفرة حالياً. يمكنك إضافتها من صفحة إدارة الدورات.</p>
+              ) : (
+                availableCourses.map(course => {
+                  const isSelected = selectedSubjects.some(s => s.subject_name === course.name);
+                  return (
+                    <button
+                      key={course.id}
+                      type="button"
+                      onClick={() => toggleSubjectSelection(course.name, course)}
+                      className={`px-6 py-3 rounded-2xl font-black transition-all border-2 flex items-center gap-2 ${isSelected
+                        ? 'bg-najmPurple text-white border-najmPurple shadow-lg'
+                        : 'bg-white text-gray-400 border-gray-100 hover:border-najmPurple/20 hover:text-najmPurple'
+                        }`}
+                    >
+                      <Star size={18} /> {course.name}
+                    </button>
+                  );
+                })
+              )
+            )}
           </div>
         </section>
 
@@ -379,7 +454,7 @@ const RegistrationForm: React.FC = () => {
                     {/* Teacher Assignment */}
                     <div className="space-y-2">
                       <label className="text-sm font-black text-gray-600 flex items-center gap-2">
-                        👨‍🏫 أستاذ المادة
+                        👨‍🏫 {regType === 'TRAINING_COURSE' ? 'مؤطر الدورة' : 'أستاذ المادة'}
                       </label>
                       {availableTeachers.length > 0 ? (
                         <select
@@ -389,7 +464,7 @@ const RegistrationForm: React.FC = () => {
                           className={`w-full px-4 py-3 border-2 rounded-2xl font-bold outline-none transition-all ${s.teacher_id ? 'border-success/30 bg-success/5' : 'border-najmPurple/30 bg-najmPurple/5'
                             }`}
                         >
-                          <option value="">اختر الأستاذ...</option>
+                          <option value="">اختر {regType === 'TRAINING_COURSE' ? 'المؤطر' : 'الأستاذ'}...</option>
                           {availableTeachers.map(t => (
                             <option key={t.id} value={t.id}>{t.full_name} ({t.phone})</option>
                           ))}
@@ -426,7 +501,11 @@ const RegistrationForm: React.FC = () => {
 
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-gray-400">الحصص</label>
+                        <label className="text-[10px] font-bold text-gray-400">
+                          {regType === 'TRAINING_COURSE'
+                            ? (s.duration_type === 'INTENSIVE' ? 'عدد الحصص (دورة مكثفة)' : 'الحصص بالشهر (دورة طويلة)')
+                            : 'الحصص بالدورة'}
+                        </label>
                         <input
                           type="number"
                           value={s.sessions_limit}
@@ -435,7 +514,9 @@ const RegistrationForm: React.FC = () => {
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-gray-400">المبلغ الشهري</label>
+                        <label className="text-[10px] font-bold text-gray-400">
+                          {regType === 'TRAINING_COURSE' && s.duration_type === 'LONG' ? 'المبلغ الشهري' : 'المبلغ الكامل'}
+                        </label>
                         <input type="number" value={s.total_amount} onChange={e => updateSubject(idx, { total_amount: Number(e.target.value) })} className="w-full px-4 py-2 bg-gray-50 rounded-xl text-center font-black text-sm" />
                       </div>
                       <div className="space-y-1">
