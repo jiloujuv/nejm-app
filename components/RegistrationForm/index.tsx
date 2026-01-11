@@ -48,6 +48,8 @@ interface SubjectDetail {
   duration_days?: number;
   duration_months?: number;
   sessions_per_week?: number;
+  group_id?: string;
+  group_name?: string;
 }
 
 const RegistrationForm: React.FC = () => {
@@ -147,6 +149,12 @@ const RegistrationForm: React.FC = () => {
         newSubject.teacher_id = filtered[0].id;
       }
 
+      // Auto-select group if only one exists
+      if (regType === 'TRAINING_COURSE' && course && course.groups && course.groups.length === 1) {
+        newSubject.group_id = course.groups[0].id;
+        newSubject.group_name = course.groups[0].name;
+      }
+
       setSelectedSubjects([...selectedSubjects, newSubject]);
     }
   };
@@ -232,9 +240,11 @@ const RegistrationForm: React.FC = () => {
         monthly_sessions_used: 0,
         payment_status: s.payment_status,
         total_amount: s.total_amount,
-        discount_amount: s.discount_amount,
+        discount_amount: s.discount_amount || 0,
         paid_amount: s.paid_amount,
-        last_payment_month: null
+        last_payment_month: null,
+        group_id: s.group_id,
+        group_name: s.group_name
       } as any));
 
       const result = await createStudentWithSubjects(studentData, subjectsPayload, selectedStaffId);
@@ -476,6 +486,39 @@ const RegistrationForm: React.FC = () => {
                         </div>
                       )}
                     </div>
+
+                    {/* Group Selection for Training Courses */}
+                    {regType === 'TRAINING_COURSE' && (
+                      <div className="space-y-2">
+                        <label className="text-sm font-black text-gray-600 flex items-center gap-2">
+                          📅 الفوج (الموعد)
+                        </label>
+                        {availableCourses.find(c => c.name === s.subject_name)?.groups && availableCourses.find(c => c.name === s.subject_name)!.groups!.length > 0 ? (
+                          <select
+                            required
+                            value={s.group_id || ''}
+                            onChange={e => {
+                              const group = availableCourses.find(c => c.name === s.subject_name)?.groups?.find(g => g.id === e.target.value);
+                              updateSubject(idx, {
+                                group_id: e.target.value,
+                                group_name: group?.name
+                              });
+                            }}
+                            className={`w-full px-4 py-3 border-2 rounded-2xl font-bold outline-none transition-all ${s.group_id ? 'border-success/30 bg-success/5' : 'border-najmPurple/30 bg-najmPurple/5'}`}
+                          >
+                            <option value="">اختر الفوج...</option>
+                            {availableCourses.find(c => c.name === s.subject_name)?.groups?.map(g => (
+                              <option key={g.id} value={g.id}>{g.name} ({g.day} {g.start_time}-{g.end_time})</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <div className="bg-najmOrange/10 text-najmOrange p-4 rounded-2xl flex items-center gap-3">
+                            <AlertCircle size={20} />
+                            <span className="text-xs font-bold">لا يوجد أفواج مضافة لهذه الدورة حالياً</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Level Selection (Specific for Language) */}
                     {regType === 'CONVERSATION' && (

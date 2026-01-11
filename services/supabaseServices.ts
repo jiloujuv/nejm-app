@@ -27,7 +27,8 @@ import {
   DailyAccounting,
   Phase,
   Course,
-  RegistrationType
+  RegistrationType,
+  CourseGroup
 } from '../types';
 
 /**
@@ -1529,7 +1530,7 @@ export const getCashSummary = async (): Promise<CashSummary> => {
 // --- Course Management Services ---
 
 export const getAvailableCourses = async (type?: RegistrationType): Promise<Course[]> => {
-  let query = supabase.from('available_courses').select('*').order('name');
+  let query = supabase.from('available_courses').select('*, groups:course_groups(*)').order('name');
   if (type) query = query.eq('type', type);
 
   const { data, error } = await query;
@@ -1564,6 +1565,35 @@ export const deleteAvailableCourse = async (id: string): Promise<void> => {
     console.error("Najm Service: deleteAvailableCourse failed", error.message);
     throw error;
   }
+};
+
+// --- Course Group Services ---
+
+export const getCourseGroups = async (courseId: string): Promise<CourseGroup[]> => {
+  const { data, error } = await supabase
+    .from('course_groups')
+    .select('*')
+    .eq('course_id', courseId)
+    .order('name');
+  if (error) throw error;
+  return data || [];
+};
+
+export const createCourseGroup = async (group: Omit<CourseGroup, 'id' | 'created_at'>): Promise<CourseGroup> => {
+  const { data, error } = await supabase.from('course_groups').insert([group]).select().single();
+  if (error) throw error;
+  return data;
+};
+
+export const updateCourseGroup = async (id: string, updates: Partial<CourseGroup>): Promise<CourseGroup> => {
+  const { data, error } = await supabase.from('course_groups').update(updates).eq('id', id).select().single();
+  if (error) throw error;
+  return data;
+};
+
+export const deleteCourseGroup = async (id: string): Promise<void> => {
+  const { error } = await supabase.from('course_groups').delete().eq('id', id);
+  if (error) throw error;
 };
 
 // --- Daily Collection Services ---

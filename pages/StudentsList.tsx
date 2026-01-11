@@ -72,7 +72,7 @@ const SubjectCard: React.FC<{
       </div>
 
       <div className="text-[9px] text-gray-400 font-bold flex justify-between border-t border-gray-50 pt-2">
-        <span>{sub.phase ? sub.phase : (sub.registration_type === 'TRAINING_COURSE' ? 'دورة تكوينية' : (sub.conversation_group === 'KIDS' ? 'صغار' : 'كبار'))}</span>
+        <span>{sub.phase ? sub.phase : (sub.registration_type === 'TRAINING_COURSE' ? (sub.group_name || 'دورة تكوينية') : (sub.conversation_group === 'KIDS' ? 'صغار' : 'كبار'))}</span>
         {sub.school_year && <span>{sub.school_year}</span>}
         {sub.level && <span>Lvl: {sub.level}</span>}
       </div>
@@ -338,7 +338,7 @@ const StudentsList: React.FC = () => {
                     <div className="flex flex-wrap gap-1.5 max-w-xs">
                       {s.subjects?.map(sub => (
                         <div key={sub.id} className={`px-3 py-1 rounded-lg text-[9px] font-black border flex items-center gap-1.5 ${sub.registration_type === 'SUPPORT_LESSONS' ? 'bg-najmPurple/5 text-najmPurple border-najmPurple/10' : sub.registration_type === 'CONVERSATION' ? 'bg-najmOrange/5 text-najmOrange border-najmOrange/10' : 'bg-success/5 text-success border-success/10'}`}>
-                          {sub.subject_name}
+                          {sub.subject_name} {sub.group_name && <span className="text-[8px] opacity-70">({sub.group_name})</span>}
                           <button onClick={() => setPayModal({ open: true, subjects: [sub], title: `دفع: ${sub.subject_name} (${s.full_name})` })} className="hover:scale-110 transition-transform"><Wallet size={10} /></button>
                           <button onClick={() => setEditModal({ open: true, subject: sub })} className="hover:scale-110 transition-transform"><Edit2 size={10} /></button>
                         </div>
@@ -953,7 +953,7 @@ export const StudentDetailsModal: React.FC<{
                               <p className="text-[10px] text-gray-400 font-bold mt-1 uppercase">
                                 {sub.registration_type === 'SUPPORT_LESSONS' ? `${sub.phase} - ${sub.school_year}` :
                                   sub.registration_type === 'CONVERSATION' ? `${sub.language} - ${sub.level}` :
-                                    'دورة تكوينية'}
+                                    (sub.group_name || 'دورة تكوينية')}
                               </p>
                             </div>
                           </div>

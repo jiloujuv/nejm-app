@@ -15,9 +15,12 @@ import {
     getAvailableCourses,
     createAvailableCourse,
     updateAvailableCourse,
-    deleteAvailableCourse
+    deleteAvailableCourse,
+    createCourseGroup,
+    updateCourseGroup,
+    deleteCourseGroup
 } from '../services/supabaseServices';
-import { Course, RegistrationType } from '../types';
+import { Course, RegistrationType, CourseGroup } from '../types';
 
 const CourseManagement: React.FC = () => {
     const [courses, setCourses] = useState<Course[]>([]);
@@ -26,6 +29,19 @@ const CourseManagement: React.FC = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingCourse, setEditingCourse] = useState<Course | null>(null);
     const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PROGRAMMED' | 'INACTIVE'>('ALL');
+
+    // Group Management State
+    const [isGroupsModalOpen, setIsGroupsModalOpen] = useState(false);
+    const [selectedCourseForGroups, setSelectedCourseForGroups] = useState<Course | null>(null);
+    const [groups, setGroups] = useState<CourseGroup[]>([]);
+    const [isGroupFormOpen, setIsGroupFormOpen] = useState(false);
+    const [editingGroup, setEditingGroup] = useState<CourseGroup | null>(null);
+    const [groupFormData, setGroupFormData] = useState({
+        name: '',
+        day: 'السبت',
+        start_time: '09:00',
+        end_time: '12:00'
+    });
 
     // Form state
     const [formData, setFormData] = useState({
@@ -120,13 +136,85 @@ const CourseManagement: React.FC = () => {
         setIsModalOpen(true);
     };
 
+    const handleOpenGroupsModal = (course: Course) => {
+        setSelectedCourseForGroups(course);
+        setGroups(course.groups || []);
+        setIsGroupsModalOpen(true);
+        setIsGroupFormOpen(false);
+    };
+
+    const handleOpenGroupForm = (group?: CourseGroup) => {
+        if (group) {
+            setEditingGroup(group);
+            setGroupFormData({
+                name: group.name,
+                day: group.day,
+                start_time: group.start_time,
+                end_time: group.end_time
+            });
+        } else {
+            setEditingGroup(null);
+            setGroupFormData({
+                name: '',
+                day: 'السبت',
+                start_time: '09:00',
+                end_time: '12:00'
+            });
+        }
+        setIsGroupFormOpen(true);
+    };
+
+    const handleGroupSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedCourseForGroups) return;
+
+        try {
+            if (editingGroup) {
+                await updateCourseGroup(editingGroup.id, groupFormData);
+            } else {
+                await createCourseGroup({
+                    ...groupFormData,
+                    course_id: selectedCourseForGroups.id
+                });
+            }
+            setIsGroupFormOpen(false);
+            // Refresh courses to get updated groups
+            fetchCourses();
+            // Also refresh local groups state
+            const updated = await getAvailableCourses();
+            const current = updated.find(c => c.id === selectedCourseForGroups.id);
+            if (current) setGroups(current.groups || []);
+        } catch (error: any) {
+            alert('خطأ في حفظ الفوج: ' + error.message);
+        }
+    };
+
+    const handleGroupDelete = async (id: string) => {
+        if (window.confirm('هل أنت متأكد من حذف هذا الفوج؟')) {
+            try {
+                await deleteCourseGroup(id);
+                fetchCourses();
+                setGroups(prev => prev.filter(g => g.id !== id));
+            } catch (error) {
+                alert('خطأ في حذف الفوج');
+            }
+        }
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         try {
+            // Sanitize dates: convert empty strings to null or undefined for the DB
+            const sanitizedData = {
+                ...formData,
+                start_date: formData.start_date || null,
+                end_date: formData.end_date || null
+            };
+
             if (editingCourse) {
-                await updateAvailableCourse(editingCourse.id, formData);
+                await updateAvailableCourse(editingCourse.id, sanitizedData as any);
             } else {
-                await createAvailableCourse(formData);
+                await createAvailableCourse(sanitizedData as any);
             }
             setIsModalOpen(false);
             fetchCourses();
@@ -337,6 +425,9 @@ const CourseManagement: React.FC = () => {
                                         {getIcon(course.type)}
                                     </div>
                                     <div className="flex gap-2">
+                                        <button onClick={() => handleOpenGroupsModal(course)} className="flex items-center gap-1.5 px-3 py-1 bg-najmPurple/5 text-najmPurple rounded-lg text-[10px] font-black hover:bg-najmPurple/10 transition-colors">
+                                            <Plus size={12} /> إدارة الأفواج ({course.groups?.length || 0})
+                                        </button>
                                         <button onClick={() => handleOpenModal(course)} className="p-2 text-gray-400 hover:text-najmPurple hover:bg-najmPurple/10 rounded-lg transition-colors">
                                             <Edit2 size={18} />
                                         </button>
@@ -554,6 +645,123 @@ const CourseManagement: React.FC = () => {
                                 <Plus size={24} /> {editingCourse ? 'حفظ التعديلات' : 'إضافة الدورة'}
                             </button>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Groups Management Modal */}
+            {isGroupsModalOpen && selectedCourseForGroups && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-6">
+                    <div className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm animate-in fade-in" onClick={() => setIsGroupsModalOpen(false)} />
+                    <div className="relative bg-white w-full max-w-2xl rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
+                        <div className="p-8 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+                            <div>
+                                <h2 className="text-2xl font-black text-gray-800">إدارة أفواج دورة: {selectedCourseForGroups.name}</h2>
+                                <p className="text-gray-400 text-sm font-bold">إضافة وتعديل المواعيد والأفواج</p>
+                            </div>
+                            <button onClick={() => setIsGroupsModalOpen(false)} className="p-3 hover:bg-white rounded-2xl transition-colors text-gray-400 shadow-sm border border-transparent hover:border-gray-100"><X size={24} /></button>
+                        </div>
+
+                        <div className="p-8 space-y-6 max-h-[70vh] overflow-y-auto">
+                            {!isGroupFormOpen ? (
+                                <>
+                                    <button
+                                        onClick={() => handleOpenGroupForm()}
+                                        className="w-full py-4 border-2 border-dashed border-najmPurple/20 text-najmPurple rounded-2xl font-black hover:bg-najmPurple/5 transition-all flex items-center justify-center gap-2"
+                                    >
+                                        <Plus size={20} /> إضافة فوج جديد
+                                    </button>
+
+                                    <div className="space-y-4">
+                                        {groups.length === 0 ? (
+                                            <div className="text-center py-10 text-gray-400 font-bold">لا توجد أفواج مضافة</div>
+                                        ) : (
+                                            groups.map(group => (
+                                                <div key={group.id} className="p-6 bg-gray-50 rounded-3xl border border-gray-100 flex justify-between items-center">
+                                                    <div>
+                                                        <h4 className="font-black text-gray-800 text-lg">{group.name}</h4>
+                                                        <div className="flex gap-4 mt-1 text-sm text-gray-500 font-bold">
+                                                            <span className="flex items-center gap-1"><Calendar size={14} /> {group.day}</span>
+                                                            <span className="flex items-center gap-1"><Clock3 size={14} /> {group.start_time} - {group.end_time}</span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex gap-2">
+                                                        <button onClick={() => handleOpenGroupForm(group)} className="p-2 text-gray-400 hover:text-najmPurple transition-colors"><Edit2 size={18} /></button>
+                                                        <button onClick={() => handleGroupDelete(group.id)} className="p-2 text-gray-400 hover:text-danger transition-colors"><Trash2 size={18} /></button>
+                                                    </div>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                </>
+                            ) : (
+                                <form onSubmit={handleGroupSubmit} className="space-y-6 animate-in slide-in-from-bottom-4 duration-300">
+                                    <h3 className={editingGroup ? "text-lg font-black text-najmPurple" : "text-lg font-black text-najmPurple"}>
+                                        {editingGroup ? 'تعديل الفوج' : 'إضافة فوج جديد'}
+                                    </h3>
+
+                                    <div className="space-y-2">
+                                        <label className="text-sm font-black text-gray-600">اسم الفوج</label>
+                                        <input
+                                            required
+                                            value={groupFormData.name}
+                                            onChange={e => setGroupFormData({ ...groupFormData, name: e.target.value })}
+                                            className="w-full px-6 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white outline-none font-bold"
+                                            placeholder="مثال: الفوج الأول"
+                                        />
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        <div className="space-y-2">
+                                            <label className="text-sm font-black text-gray-600">اليوم</label>
+                                            <select
+                                                value={groupFormData.day}
+                                                onChange={e => setGroupFormData({ ...groupFormData, day: e.target.value })}
+                                                className="w-full px-6 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white outline-none font-bold"
+                                            >
+                                                {['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'].map(d => <option key={d} value={d}>{d}</option>)}
+                                            </select>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className="space-y-2">
+                                                <label className="text-sm font-black text-gray-600">من</label>
+                                                <input
+                                                    type="time"
+                                                    value={groupFormData.start_time}
+                                                    onChange={e => setGroupFormData({ ...groupFormData, start_time: e.target.value })}
+                                                    className="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white outline-none font-bold"
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <label className="text-sm font-black text-gray-600">إلى</label>
+                                                <input
+                                                    type="time"
+                                                    value={groupFormData.end_time}
+                                                    onChange={e => setGroupFormData({ ...groupFormData, end_time: e.target.value })}
+                                                    className="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl focus:bg-white outline-none font-bold"
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex gap-4 pt-4">
+                                        <button
+                                            type="submit"
+                                            className="flex-1 py-4 bg-najmPurple text-white rounded-2xl font-black shadow-lg hover:bg-najmPurple/90 transition-all"
+                                        >
+                                            حفظ الفوج
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsGroupFormOpen(false)}
+                                            className="px-8 py-4 bg-gray-100 text-gray-500 rounded-2xl font-black hover:bg-gray-200 transition-all"
+                                        >
+                                            إلغاء
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+                        </div>
                     </div>
                 </div>
             )}

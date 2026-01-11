@@ -69,19 +69,42 @@ CREATE OR REPLACE FUNCTION confirm_payment(
     p_month text
 )
 RETURNS jsonb AS $$
+DECLARE
+    v_total numeric;
+    v_discount numeric;
+    v_paid numeric;
+    v_effective_total numeric;
+    v_new_status text;
 BEGIN
     -- 1. Log the Payment record
     INSERT INTO payments (student_subject_id, amount, payment_month, created_at)
     VALUES (p_student_subject_id, p_amount, p_month, now());
 
-    -- 2. Reset sessions & update status
+    -- 2. Fetch current amounts to calculate new status
+    SELECT total_amount, COALESCE(discount_amount, 0), paid_amount 
+    INTO v_total, v_discount, v_paid
+    FROM student_subjects WHERE id = p_student_subject_id;
+
+    v_effective_total := v_total - v_discount;
+    v_paid := v_paid + p_amount;
+
+    IF v_paid >= v_effective_total THEN
+        v_new_status := 'PAID';
+    ELSIF v_paid > 0 THEN
+        v_new_status := 'PARTIAL';
+    ELSE
+        v_new_status := 'UNPAID';
+    END IF;
+
+    -- 3. Update status and paid_amount
     UPDATE student_subjects 
-    SET payment_status = 'PAID',
-        monthly_sessions_used = 0,
+    SET payment_status = v_new_status,
+        paid_amount = v_paid,
+        monthly_sessions_used = CASE WHEN v_new_status = 'PAID' THEN 0 ELSE monthly_sessions_used END,
         last_payment_month = p_month
     WHERE id = p_student_subject_id;
 
-    RETURN jsonb_build_object('success', true);
+    RETURN jsonb_build_object('success', true, 'new_status', v_new_status);
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('success', false, 'error', SQLERRM);
 END;

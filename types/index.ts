@@ -21,6 +21,16 @@ export const ACADEMIC_MAP = {
   SECONDARY: ['أولى', 'ثانية', 'ثالثة']
 };
 
+export interface CourseGroup {
+  id: string;
+  course_id: string;
+  name: string;
+  day: string;
+  start_time: string;
+  end_time: string;
+  created_at?: string;
+}
+
 export interface Course {
   id: string;
   name: string;
@@ -35,6 +45,7 @@ export interface Course {
   start_date?: string;
   end_date?: string;
   created_at?: string;
+  groups?: CourseGroup[];
 }
 
 export interface UserProfile {
@@ -74,6 +85,8 @@ export interface StudentSubject {
   discount_amount?: number;
   paid_amount: number;
   teacher_percentage?: number; // Override percentage for this specific subject
+  group_id?: string;
+  group_name?: string;
   student?: Student;
   teacher?: Teacher;
   created_at?: string;
