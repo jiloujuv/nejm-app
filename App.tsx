@@ -26,14 +26,14 @@ import {
   CreditCard,
   FileText,
   Coins,
-  Settings
+  Settings,
+  Calculator
 } from 'lucide-react';
 
 import HomePage from './pages/HomePage';
 import StudentsList from './pages/StudentsList';
 import Attendance from './pages/Attendance';
 import MonthlyAbsenceReport from './pages/MonthlyAbsenceReport';
-import StaffCashRegistry from './pages/StaffCashRegistry';
 import SchedulePage from './pages/SchedulePage';
 import TeacherSchedulePage from './pages/TeacherSchedulePage';
 import Payments from './pages/Payments';
@@ -50,6 +50,7 @@ import CashManagement from './pages/CashManagement';
 import CourseManagement from './pages/CourseManagement';
 import TrainingCoursesList from './pages/TrainingCoursesList';
 import DailyCollection from './pages/DailyCollection';
+import IncomePage from './pages/IncomePage';
 import PinGate from './components/PinGate';
 import {
   Users2,
@@ -129,7 +130,6 @@ const Sidebar: React.FC<{ isOpen: boolean, toggle: () => void, unreadCount: numb
 
           <NavItem to="/staff" icon={Users2} label="عمال المدرسة" active={location.pathname === '/staff'} />
           <NavItem to="/staff-payroll" icon={Wallet2} label="رواتب العمال" active={location.pathname === '/staff-payroll'} />
-          <NavItem to="/staff-cash-registry" icon={Coins} label="سجل المداخيل والمخارج" active={location.pathname === '/staff-cash-registry'} />
 
           {/* قسم الحضور والغياب المحدث */}
           <div className="space-y-1 mt-2">
@@ -161,23 +161,14 @@ const Sidebar: React.FC<{ isOpen: boolean, toggle: () => void, unreadCount: numb
 
           {showFinanceMenu && (
             <div className="space-y-1 mt-2 animate-in slide-in-from-top-1 duration-300">
+              <SubNavItem to="/income" label="المدخول التفصيلي" active={location.pathname === '/income'} icon={Calculator} />
               <SubNavItem to="/reports" label="تقارير المداخيل" active={location.pathname === '/reports'} icon={LineChart} />
               <SubNavItem to="/comparison" label="مقارنة النمو" active={location.pathname === '/comparison'} icon={BarChart4} />
               <SubNavItem to="/forecast" label="توقعات ذكية" active={location.pathname === '/forecast'} icon={Sparkles} />
             </div>
           )}
 
-          <div className="mt-4 px-4 py-2">
-            <h3 className="text-[10px] font-black text-gray-300 uppercase tracking-widest flex items-center gap-2">
-              <CalendarDays size={14} /> التوزيع الزمني للطور
-            </h3>
-          </div>
-          <div className="space-y-1 mb-4">
-            <SubNavItem to="/schedule/PRIMARY" label="جدول الطور الابتدائي" active={location.pathname === '/schedule/PRIMARY'} />
-            <SubNavItem to="/schedule/MIDDLE" label="جدول الطور المتوسط" active={location.pathname === '/schedule/MIDDLE'} />
-            <SubNavItem to="/schedule/SECONDARY" label="جدول الطور الثانوي" active={location.pathname === '/schedule/SECONDARY'} />
-            <SubNavItem to="/schedule/CONVERSATION" icon={Languages} label="جدول لغات المحادثة" active={location.pathname === '/schedule/CONVERSATION'} />
-          </div>
+
 
           <NavItem to="/cash" icon={Coins} label="المداخيل والمخارج" active={location.pathname === '/cash'} />
           <NavItem to="/daily-collection" icon={CheckCircle} label="التحصيل اليومي" active={location.pathname === '/daily-collection'} />
@@ -350,17 +341,16 @@ const App: React.FC = () => {
           <Route path="/teachers" element={<Teachers />} />
           <Route path="/attendance" element={<Attendance />} />
           <Route path="/absence-report" element={<MonthlyAbsenceReport />} />
-          <Route path="/schedule/:category?" element={<SchedulePage />} />
-          <Route path="/teacher-schedule/:teacherId" element={<TeacherSchedulePage />} />
+
           <Route path="/payments" element={<Payments />} />
           <Route path="/reports" element={<PinGate><FinancialReports /></PinGate>} />
           <Route path="/comparison" element={<PinGate><FinancialComparison /></PinGate>} />
           <Route path="/forecast" element={<PinGate><RevenueForecast /></PinGate>} />
+          <Route path="/income" element={<PinGate><IncomePage /></PinGate>} />
           <Route path="/teacher-earnings" element={<TeacherEarnings />} />
           <Route path="/staff" element={<PinGate><StaffManagement /></PinGate>} />
           <Route path="/staff-payroll" element={<PinGate><StaffPayroll /></PinGate>} />
-          <Route path="/staff-cash-registry" element={<StaffCashRegistry />} />
-          <Route path="/cash" element={<PinGate><CashManagement /></PinGate>} />
+          <Route path="/cash" element={<CashManagement />} />
           <Route path="/daily-collection" element={<PinGate><DailyCollection /></PinGate>} />
           <Route path="/course-management" element={<CourseManagement />} />
           <Route path="/training-courses" element={<TrainingCoursesList />} />

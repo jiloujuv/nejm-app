@@ -8,7 +8,10 @@ import {
     Clock,
     AlertCircle,
     ChevronRight,
-    ChevronLeft
+    ChevronLeft,
+    Pencil,
+    X,
+    Save
 } from 'lucide-react';
 import { getDailyAccounting, confirmDailyHandover } from '../services/supabaseServices';
 import { DailyAccounting, RegistrationType } from '../types';
@@ -21,6 +24,8 @@ const DailyCollection: React.FC = () => {
     const [data, setData] = useState<DailyAccounting | null>(null);
     const [loading, setLoading] = useState(true);
     const [confirming, setConfirming] = useState(false);
+    const [isEditingHandover, setIsEditingHandover] = useState(false);
+    const [editedAmount, setEditedAmount] = useState<number>(0);
 
     const fetchData = async () => {
         setLoading(true);
@@ -86,6 +91,21 @@ const DailyCollection: React.FC = () => {
             fetchData();
         } catch (error) {
             alert('فشل تأكيد الاستلام ❌');
+        } finally {
+            setConfirming(false);
+        }
+    };
+
+    const handleUpdateHandover = async () => {
+        if (!data || !data.handover) return;
+        setConfirming(true);
+        try {
+            await confirmDailyHandover(startDate, editedAmount);
+            alert('تم تحديث المبلغ بنجاح ✅');
+            setIsEditingHandover(false);
+            fetchData();
+        } catch (error) {
+            alert('فشل تحديث المبلغ ❌');
         } finally {
             setConfirming(false);
         }
@@ -240,6 +260,53 @@ const DailyCollection: React.FC = () => {
                             <div className="flex-1 flex flex-col items-center justify-center text-center space-y-6">
                                 {rangeType === 'DAY' ? (
                                     <>
+                                        {data.handover?.is_received && (
+                                            <div className="pt-2 w-full">
+                                                <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100 text-right relative group">
+                                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">المبلغ المستلم سابقاً</p>
+                                                    {isEditingHandover ? (
+                                                        <div className="flex items-center gap-2">
+                                                            <input
+                                                                type="number"
+                                                                value={editedAmount}
+                                                                onChange={(e) => setEditedAmount(Number(e.target.value))}
+                                                                className="flex-1 bg-white border border-najmPurple/30 rounded-lg px-2 py-1 text-lg font-black outline-none focus:ring-2 focus:ring-najmPurple/20"
+                                                                autoFocus
+                                                            />
+                                                            <button
+                                                                onClick={handleUpdateHandover}
+                                                                disabled={confirming}
+                                                                className="p-2 bg-success text-white rounded-lg hover:bg-success/90 transition-all"
+                                                            >
+                                                                <Save size={16} />
+                                                            </button>
+                                                            <button
+                                                                onClick={() => setIsEditingHandover(false)}
+                                                                className="p-2 bg-gray-200 text-gray-500 rounded-lg hover:bg-gray-300 transition-all"
+                                                            >
+                                                                <X size={16} />
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="flex items-center justify-between">
+                                                            <p className="text-xl font-black text-gray-800">{data.handover.total_collected.toLocaleString()} دج</p>
+                                                            <button
+                                                                onClick={() => {
+                                                                    setEditedAmount(data.handover!.total_collected);
+                                                                    setIsEditingHandover(true);
+                                                                }}
+                                                                className="flex items-center gap-1.5 px-3 py-1.5 text-najmPurple bg-najmPurple/5 hover:bg-najmPurple/10 rounded-xl transition-all font-black text-[10px]"
+                                                                title="تعديل المبلغ"
+                                                            >
+                                                                <Pencil size={12} />
+                                                                تعديل
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
+
                                         {data.handover?.is_received && data.net_balance === data.handover.total_collected ? (
                                             <>
                                                 <div className="w-24 h-24 bg-success/10 rounded-full flex items-center justify-center text-success animate-in zoom-in duration-500">
@@ -250,12 +317,6 @@ const DailyCollection: React.FC = () => {
                                                     <p className="text-sm font-bold text-gray-400 mt-2">
                                                         تاريخ التأكيد: {new Date(data.handover.received_at!).toLocaleString('ar-DZ')}
                                                     </p>
-                                                </div>
-                                                <div className="pt-6 w-full">
-                                                    <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100 text-right">
-                                                        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">المبلغ المستلم</p>
-                                                        <p className="text-xl font-black text-gray-800">{data.handover.total_collected.toLocaleString()} دج</p>
-                                                    </div>
                                                 </div>
                                             </>
                                         ) : (

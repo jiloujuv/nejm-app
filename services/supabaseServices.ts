@@ -28,7 +28,9 @@ import {
   Phase,
   Course,
   RegistrationType,
-  CourseGroup
+  CourseGroup,
+  ExpenseCategory,
+  MonthlyNetIncome
 } from '../types';
 
 /**
@@ -1469,7 +1471,7 @@ export const checkStaffPaymentWaitTimes = async (): Promise<void> => {
 export const getCashTransactions = async (): Promise<CashTransaction[]> => {
   const { data, error } = await supabase
     .from('cash_transactions')
-    .select('*, staff:staff(*), teacher:teachers(*)')
+    .select('*, staff:staff!staff_id(*), teacher:teachers(*), recorded_by:staff!recorded_by_id(*)')
     .order('transaction_date', { ascending: false })
     .order('created_at', { ascending: false });
 
@@ -1480,7 +1482,7 @@ export const getCashTransactions = async (): Promise<CashTransaction[]> => {
   return data || [];
 };
 
-export const createCashTransaction = async (transaction: Omit<CashTransaction, 'id' | 'created_at' | 'staff' | 'teacher'>): Promise<void> => {
+export const createCashTransaction = async (transaction: Omit<CashTransaction, 'id' | 'created_at' | 'staff' | 'teacher' | 'recorded_by'>): Promise<void> => {
   const { error } = await supabase.from('cash_transactions').insert([transaction]);
   if (error) {
     console.error("Najm Service: createCashTransaction failed", error.message);
@@ -1530,7 +1532,7 @@ export const getCashSummary = async (): Promise<CashSummary> => {
 // --- Course Management Services ---
 
 export const getAvailableCourses = async (type?: RegistrationType): Promise<Course[]> => {
-  let query = supabase.from('available_courses').select('*, groups:course_groups(*)').order('name');
+  let query = supabase.from('available_courses').select('*').order('name');
   if (type) query = query.eq('type', type);
 
   const { data, error } = await query;
@@ -1538,7 +1540,23 @@ export const getAvailableCourses = async (type?: RegistrationType): Promise<Cour
     console.warn("Najm Service: getAvailableCourses skipped (Table may not exist):", error.message);
     return [];
   }
-  return data || [];
+
+  const courses = data || [];
+
+  // Workaround: Fetch groups separately since the join is failing with PGRST204
+  try {
+    const { data: groups, error: gError } = await supabase.from('course_groups').select('*');
+    if (!gError && groups) {
+      return courses.map(c => ({
+        ...c,
+        groups: groups.filter(g => g.course_id === c.id)
+      }));
+    }
+  } catch (err) {
+    console.warn("Najm Service: Background groups fetch failed", err);
+  }
+
+  return courses;
 };
 
 export const createAvailableCourse = async (course: Omit<Course, 'id' | 'created_at'>): Promise<Course> => {
@@ -1680,6 +1698,103 @@ export const confirmDailyHandover = async (date: string, amount: number): Promis
     if (error) throw error;
   } catch (error: any) {
     console.error("Najm Service: confirmDailyHandover failed", error.message);
+    throw error;
+  }
+};
+
+export const getMonthlyNetIncome = async (month: string): Promise<MonthlyNetIncome> => {
+  try {
+    const [year, m] = month.split('-').map(Number);
+    const startDate = `${month}-01`;
+    const lastDay = new Date(year, m, 0).getDate();
+    const endDate = `${month}-${lastDay}`;
+    const nextDate = new Date(year, m, 1);
+    const dateAfterEnd = nextDate.toISOString().split('T')[0];
+
+    // 1. Fetch Student Payments
+    const { data: payments } = await supabase
+      .from('payments')
+      .select('amount')
+      .gte('created_at', `${startDate}T00:00:00`)
+      .lt('created_at', `${dateAfterEnd}T00:00:00`);
+
+    const studentIncome = (payments || []).reduce((acc, curr) => acc + Number(curr.amount), 0);
+
+    // 2. Fetch Teacher Payments
+    const { data: teacherPayments } = await supabase
+      .from('teacher_payments')
+      .select('amount')
+      .eq('month', month);
+
+    const teacherSalaries = (teacherPayments || []).reduce((acc, curr) => acc + Number(curr.amount), 0);
+
+    // 3. Fetch Staff Payments
+    const { data: staffPayments } = await supabase
+      .from('staff_payments')
+      .select('amount')
+      .eq('month', month);
+
+    const staffSalaries = (staffPayments || []).reduce((acc, curr) => acc + Number(curr.amount), 0);
+
+    // 4. Fetch Manual Cash Transactions (Categorized)
+    const { data: cashTrx } = await supabase
+      .from('cash_transactions')
+      .select('*')
+      .gte('transaction_date', startDate)
+      .lte('transaction_date', endDate)
+      .is('is_advance', false); // Exclude advances as they are handled in salary calculations
+
+    const manualOutTrx = (cashTrx || []).filter(t => t.type === 'OUT');
+    const manualInTrx = (cashTrx || []).filter(t => t.type === 'IN');
+
+    const manualIncome = manualInTrx.reduce((acc, curr) => acc + Number(curr.amount), 0);
+    const totalIncome = studentIncome + manualIncome;
+
+    const expensesByCategory: Record<ExpenseCategory, number> = {
+      'كراء': 0,
+      'إشهار': 0,
+      'كهرباء': 0,
+      'نظافة': 0,
+      'شراء': 0,
+      'رمزي': 0,
+      'تسبيق': 0,
+      'استرجاع': 0,
+      'أخرى': 0
+    };
+
+    let otherExpenses = 0;
+    manualOutTrx.forEach(trx => {
+      // Prioritize explicit category column if it exists
+      if (trx.category && expensesByCategory.hasOwnProperty(trx.category)) {
+        expensesByCategory[trx.category as ExpenseCategory] += Number(trx.amount);
+      } else {
+        // Fallback or explicit "أخرى"
+        otherExpenses += Number(trx.amount);
+      }
+    });
+
+    const totalCategorizedExpenses = Object.values(expensesByCategory).reduce((a, b) => a + b, 0);
+    const totalExpenses = teacherSalaries + staffSalaries + totalCategorizedExpenses + otherExpenses;
+
+    return {
+      month,
+      totalIncome,
+      studentIncome,
+      manualIncome,
+      manualIncomeEntries: manualInTrx.map(t => ({
+        purpose: t.purpose,
+        amount: Number(t.amount),
+        transaction_date: t.transaction_date
+      })),
+      teacherSalaries,
+      staffSalaries,
+      expensesByCategory,
+      otherExpenses,
+      totalExpenses,
+      netProfit: totalIncome - totalExpenses
+    };
+  } catch (error: any) {
+    console.error("Najm Service: getMonthlyNetIncome failed", error.message);
     throw error;
   }
 };

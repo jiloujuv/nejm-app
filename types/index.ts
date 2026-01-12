@@ -1,4 +1,5 @@
 export type RegistrationType = 'SUPPORT_LESSONS' | 'CONVERSATION' | 'TRAINING_COURSE';
+export type ExpenseCategory = 'كراء' | 'إشهار' | 'كهرباء' | 'نظافة' | 'شراء' | 'رمزي' | 'تسبيق' | 'استرجاع' | 'أخرى';
 export type Phase = 'PRIMARY' | 'MIDDLE' | 'SECONDARY';
 export type ConversationGroup = 'KIDS' | 'ADULTS';
 export type Language = 'الإنجليزية' | 'الفرنسية' | 'الألمانية' | 'الإسبانية' | 'الروسية' | 'التركية';
@@ -140,6 +141,20 @@ export interface TeacherEarning {
   net_amount?: number;
 }
 
+export interface MonthlyNetIncome {
+  month: string;
+  totalIncome: number;
+  studentIncome: number;
+  manualIncome: number;
+  manualIncomeEntries: { purpose: string; amount: number; transaction_date: string }[];
+  teacherSalaries: number;
+  staffSalaries: number;
+  expensesByCategory: Record<ExpenseCategory, number>;
+  otherExpenses: number;
+  totalExpenses: number;
+  netProfit: number;
+}
+
 export interface DailyHandover {
   handover_date: string;
   total_collected: number;
@@ -168,11 +183,14 @@ export interface CashTransaction {
   teacher_id?: string;
   amount: number;
   purpose: string;
+  category?: ExpenseCategory;
   transaction_date: string;
   is_advance?: boolean;
+  recorded_by_id?: string;
   created_at?: string;
   staff?: Staff;
   teacher?: Teacher;
+  recorded_by?: Staff;
 }
 
 export interface CashSummary {

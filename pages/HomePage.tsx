@@ -90,7 +90,7 @@ const HomePage: React.FC = () => {
         <StatCard icon={TrendingUp} label="مداخيل الشهر" value={`${stats.totalIncome.toLocaleString()} دج`} color="bg-najmPurple" subValue="إجمالي التحصيل الفعلي" />
         <StatCard icon={AlertCircle} label="ديون معلقة" value={`${stats.remainingAmount.toLocaleString()} دج`} color="bg-danger" subValue={`لـ ${stats.unpaid} طالب متأخر`} />
         <StatCard icon={Users} label="إجمالي الطلبة" value={stats.students} color="bg-najmOrange" subValue="طلاب نشطون في المركز" />
-        <StatCard icon={CalendarDays} label="حصص الأسبوع" value={stats.totalSessions} color="bg-success" subValue="جلسات تعليمية مجدولة" />
+
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -103,7 +103,7 @@ const HomePage: React.FC = () => {
             {[
               { to: '/students', icon: Users, label: 'قائمة الطلاب', color: 'hover:bg-purple-50 text-purple-600 border-purple-100' },
               { to: '/attendance', icon: ClipboardCheck, label: 'تسجيل الحضور', color: 'hover:bg-orange-50 text-orange-600 border-orange-100' },
-              { to: '/schedule', icon: CalendarDays, label: 'التوزيع الزمني', color: 'hover:bg-green-50 text-green-600 border-green-100' },
+
               { to: '/payments', icon: Wallet, label: 'متابعة الديون', color: 'hover:bg-red-50 text-red-600 border-red-100' },
             ].map((item, idx) => (
               <button

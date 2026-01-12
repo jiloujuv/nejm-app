@@ -23,6 +23,7 @@ ALTER TABLE attendance ADD COLUMN IF NOT EXISTS student_subject_id UUID REFERENC
 -- cash_transactions
 ALTER TABLE cash_transactions ADD COLUMN IF NOT EXISTS teacher_id UUID REFERENCES teachers(id) ON DELETE SET NULL;
 ALTER TABLE cash_transactions ADD COLUMN IF NOT EXISTS is_advance BOOLEAN DEFAULT FALSE;
+ALTER TABLE cash_transactions ADD COLUMN IF NOT EXISTS recorded_by_id UUID REFERENCES staff(id) ON DELETE SET NULL;
 
 -- 3. [CONSTRAINTS] Standardized Upsert logic
 ALTER TABLE attendance DROP CONSTRAINT IF EXISTS unique_attendance_v5;

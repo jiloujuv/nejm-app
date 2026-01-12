@@ -40,13 +40,16 @@ const CashManagement: React.FC = () => {
     const [newTransaction, setNewTransaction] = useState({
         staff_id: '',
         teacher_id: '',
+        recorded_by_id: '',
         amount: 0,
         purpose: '',
+        category: '' as any,
         transaction_date: new Date().toISOString().slice(0, 10),
         is_advance: false
     });
 
     const [teachers, setTeachers] = useState<Teacher[]>([]);
+    const [advanceType, setAdvanceType] = useState<'STAFF' | 'TEACHER'>('STAFF');
 
     const fetchData = async () => {
         setLoading(true);
@@ -74,10 +77,27 @@ const CashManagement: React.FC = () => {
 
     const handleCreate = async (e: React.FormEvent) => {
         e.preventDefault();
+
+        // Specific logic for Advance category
+        let isAdvanceFinal = newTransaction.is_advance;
+        let staffIdFinal = newTransaction.staff_id;
+        let teacherIdFinal = newTransaction.teacher_id;
+
+        if (newTransaction.category === 'تسبيق') {
+            isAdvanceFinal = true;
+            if (advanceType === 'STAFF') {
+                teacherIdFinal = null as any;
+            } else {
+                staffIdFinal = null as any;
+            }
+        }
+
         const payload = {
             ...newTransaction,
-            staff_id: newTransaction.staff_id || null,
-            teacher_id: newTransaction.teacher_id || null,
+            staff_id: staffIdFinal || null,
+            teacher_id: teacherIdFinal || null,
+            recorded_by_id: newTransaction.recorded_by_id || null,
+            is_advance: isAdvanceFinal,
             type: showModal.type
         };
 
@@ -94,8 +114,10 @@ const CashManagement: React.FC = () => {
             setNewTransaction({
                 staff_id: '',
                 teacher_id: '',
+                recorded_by_id: '',
                 amount: 0,
                 purpose: '',
+                category: '' as any,
                 transaction_date: new Date().toISOString().slice(0, 10),
                 is_advance: false
             });
@@ -112,11 +134,16 @@ const CashManagement: React.FC = () => {
         setNewTransaction({
             staff_id: t.staff_id || '',
             teacher_id: t.teacher_id || '',
+            recorded_by_id: t.recorded_by_id || '',
             amount: t.amount,
             purpose: t.purpose,
+            category: t.category || '' as any,
             transaction_date: t.transaction_date,
             is_advance: t.is_advance || false
         });
+        if (t.category === 'تسبيق') {
+            setAdvanceType(t.teacher_id ? 'TEACHER' : 'STAFF');
+        }
     };
 
     const handleDelete = async (id: string) => {
@@ -132,12 +159,16 @@ const CashManagement: React.FC = () => {
     };
 
     const filtered = transactions.filter(t => {
-        const matchesSearch = t.purpose.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            t.staff?.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            t.teacher?.full_name.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesSearch =
+            (t.purpose || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+            (t.staff?.full_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+            (t.teacher?.full_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+            (t.recorded_by?.full_name || '').toLowerCase().includes(searchTerm.toLowerCase());
         const matchesType = typeFilter === 'ALL' || t.type === typeFilter;
         return matchesSearch && matchesType;
     });
+
+    const expenseCategories = ['كراء', 'إشهار', 'كهرباء', 'نظافة', 'شراء', 'رمزي', 'أخرى'];
 
     return (
         <div className="space-y-6 animate-in fade-in duration-500 pb-20 text-right" dir="rtl">
@@ -253,7 +284,7 @@ const CashManagement: React.FC = () => {
                         <thead>
                             <tr className="bg-gray-50/50">
                                 <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">النوع</th>
-                                <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">العامل المسؤول</th>
+                                <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">الموظف (المستلم/المسجل)</th>
                                 <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">الغرض / البيان</th>
                                 <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50 text-center">المبلغ</th>
                                 <th className="px-8 py-5 text-[11px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50 text-center">التاريخ</th>
@@ -263,13 +294,13 @@ const CashManagement: React.FC = () => {
                         <tbody className="divide-y divide-gray-50">
                             {loading ? (
                                 <tr>
-                                    <td colSpan={5} className="py-20 text-center">
+                                    <td colSpan={6} className="py-20 text-center">
                                         <div className="w-10 h-10 border-4 border-najmPurple border-t-transparent rounded-full animate-spin mx-auto"></div>
                                     </td>
                                 </tr>
                             ) : filtered.length === 0 ? (
                                 <tr>
-                                    <td colSpan={5} className="py-20 text-center">
+                                    <td colSpan={6} className="py-20 text-center">
                                         <AlertCircle size={40} className="mx-auto text-gray-200 mb-3" />
                                         <p className="text-gray-400 font-black">لا توجد عمليات مسجلة</p>
                                     </td>
@@ -284,14 +315,19 @@ const CashManagement: React.FC = () => {
                                             </div>
                                         </td>
                                         <td className="px-8 py-5">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-8 h-8 bg-gray-50 rounded-lg flex items-center justify-center text-gray-400">
-                                                    <User size={14} />
+                                            <div className="flex flex-col gap-1">
+                                                <div className="flex items-center gap-2">
+                                                    <div className="w-6 h-6 bg-gray-50 rounded-lg flex items-center justify-center text-gray-400">
+                                                        <User size={10} />
+                                                    </div>
+                                                    <span className="font-bold text-sm text-gray-700">
+                                                        {t.staff?.full_name || t.teacher?.full_name || 'عام / غير معروف'}
+                                                        {t.is_advance && <span className="mr-2 text-[10px] bg-najmOrange/10 text-najmOrange px-2 py-0.5 rounded-md font-black">تسبيق</span>}
+                                                    </span>
                                                 </div>
-                                                <span className="font-bold text-sm text-gray-700">
-                                                    {t.staff?.full_name || t.teacher?.full_name || 'عام / غير معروف'}
-                                                    {t.is_advance && <span className="mr-2 text-[10px] bg-najmOrange/10 text-najmOrange px-2 py-0.5 rounded-md font-black">تسبيق</span>}
-                                                </span>
+                                                {t.recorded_by && (
+                                                    <span className="text-[10px] text-gray-400 font-bold mr-8">بواسطة: {t.recorded_by.full_name}</span>
+                                                )}
                                             </div>
                                         </td>
                                         <td className="px-8 py-5">
@@ -322,7 +358,7 @@ const CashManagement: React.FC = () => {
             {/* Modal */}
             {showModal.show && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-md z-50 flex items-center justify-center p-4">
-                    <div className="bg-white w-full max-w-md rounded-[2.5rem] p-10 animate-in zoom-in duration-300">
+                    <div className="bg-white w-full max-w-md rounded-[2.5rem] p-10 animate-in zoom-in duration-300 max-h-[90vh] overflow-y-auto custom-scrollbar">
                         <div className="flex items-center gap-4 mb-8">
                             <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${showModal.type === 'IN' ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
                                 {showModal.type === 'IN' ? <Plus size={24} /> : <Minus size={24} />}
@@ -331,57 +367,18 @@ const CashManagement: React.FC = () => {
                         </div>
 
                         <form onSubmit={handleCreate} className="space-y-6">
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">نوع المسؤول</label>
-                                    <select
-                                        className="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 font-black text-gray-700 transition-all appearance-none text-sm"
-                                        onChange={(e) => {
-                                            if (e.target.value === 'STAFF') setNewTransaction({ ...newTransaction, teacher_id: '' });
-                                            else setNewTransaction({ ...newTransaction, staff_id: '' });
-                                        }}
-                                        value={newTransaction.teacher_id ? 'TEACHER' : 'STAFF'}
-                                    >
-                                        <option value="STAFF">موظف</option>
-                                        <option value="TEACHER">أستاذ</option>
-                                    </select>
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">الاسم</label>
-                                    <select
-                                        required
-                                        value={newTransaction.teacher_id || newTransaction.staff_id}
-                                        onChange={e => {
-                                            if (newTransaction.teacher_id || (!newTransaction.staff_id && !newTransaction.teacher_id)) {
-                                                // If it was teacher or neither, we check if the value belongs to teachers
-                                                const isTeacher = teachers.some(t => t.id === e.target.value);
-                                                if (isTeacher) setNewTransaction({ ...newTransaction, teacher_id: e.target.value, staff_id: '' });
-                                                else setNewTransaction({ ...newTransaction, staff_id: e.target.value, teacher_id: '' });
-                                            } else {
-                                                const isStaff = staff.some(s => s.id === e.target.value);
-                                                if (isStaff) setNewTransaction({ ...newTransaction, staff_id: e.target.value, teacher_id: '' });
-                                                else setNewTransaction({ ...newTransaction, teacher_id: e.target.value, staff_id: '' });
-                                            }
-                                        }}
-                                        className="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 font-black text-gray-700 transition-all appearance-none text-sm"
-                                    >
-                                        <option value="">اختر...</option>
-                                        {(!newTransaction.teacher_id && !newTransaction.staff_id) ? (
-                                            <>
-                                                <optgroup label="الموظفين">
-                                                    {staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}
-                                                </optgroup>
-                                                <optgroup label="الأساتذة">
-                                                    {teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}
-                                                </optgroup>
-                                            </>
-                                        ) : newTransaction.teacher_id ? (
-                                            teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)
-                                        ) : (
-                                            staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)
-                                        )}
-                                    </select>
-                                </div>
+                            {/* Employee Name (Recorder) */}
+                            <div className="space-y-2">
+                                <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">اسم الموظف (المسؤول عن العملية)</label>
+                                <select
+                                    required
+                                    value={newTransaction.recorded_by_id}
+                                    onChange={e => setNewTransaction({ ...newTransaction, recorded_by_id: e.target.value })}
+                                    className="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 font-black text-gray-700 transition-all appearance-none text-sm"
+                                >
+                                    <option value="">اختر الموظف...</option>
+                                    {staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}
+                                </select>
                             </div>
 
                             <div className="space-y-2">
@@ -409,6 +406,68 @@ const CashManagement: React.FC = () => {
                                 />
                             </div>
 
+                            {showModal.type === 'OUT' && (
+                                <div className="space-y-2">
+                                    <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">تصنيف المصروف</label>
+                                    <select
+                                        required
+                                        value={newTransaction.category}
+                                        onChange={e => {
+                                            const cat = e.target.value as any;
+                                            setNewTransaction({ ...newTransaction, category: cat, is_advance: cat === 'تسبيق' });
+                                        }}
+                                        className="w-full px-4 py-4 bg-gray-50 border border-gray-100 rounded-2xl outline-none focus:bg-white focus:border-najmPurple/20 font-black text-gray-700 transition-all appearance-none text-sm"
+                                    >
+                                        <option value="">اختر التصنيف...</option>
+                                        {['كراء', 'إشهار', 'كهرباء', 'نظافة', 'شراء', 'رمزي', 'تسبيق', 'استرجاع', 'أخرى'].map(cat => (
+                                            <option key={cat} value={cat}>{cat === 'استرجاع' ? 'استرجاع المبلغ من طرف الطالب' : cat}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+
+                            {/* Advance Sub-options */}
+                            {showModal.type === 'OUT' && newTransaction.category === 'تسبيق' && (
+                                <div className="p-4 bg-najmOrange/5 border border-najmOrange/10 rounded-2xl space-y-4 animate-in fade-in slide-in-from-top-2">
+                                    <div className="flex gap-4">
+                                        <button
+                                            type="button"
+                                            onClick={() => setAdvanceType('STAFF')}
+                                            className={`flex-1 py-2 rounded-xl text-xs font-black transition-all ${advanceType === 'STAFF' ? 'bg-najmOrange text-white' : 'bg-white text-najmOrange border border-najmOrange/20'}`}
+                                        >
+                                            تسبيق لعامل
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAdvanceType('TEACHER')}
+                                            className={`flex-1 py-2 rounded-xl text-xs font-black transition-all ${advanceType === 'TEACHER' ? 'bg-najmOrange text-white' : 'bg-white text-najmOrange border border-najmOrange/20'}`}
+                                        >
+                                            تسبيق لأستاذ
+                                        </button>
+                                    </div>
+
+                                    <div className="space-y-1">
+                                        <label className="text-[10px] font-black text-najmOrange/60 px-1">اختر {advanceType === 'STAFF' ? 'العامل' : 'الأستاذ'}</label>
+                                        <select
+                                            required
+                                            value={advanceType === 'STAFF' ? newTransaction.staff_id : newTransaction.teacher_id}
+                                            onChange={e => {
+                                                if (advanceType === 'STAFF') setNewTransaction({ ...newTransaction, staff_id: e.target.value, teacher_id: '' });
+                                                else setNewTransaction({ ...newTransaction, teacher_id: e.target.value, staff_id: '' });
+                                            }}
+                                            className="w-full px-4 py-3 bg-white border border-najmOrange/20 rounded-xl outline-none focus:ring-2 focus:ring-najmOrange/20 font-black text-gray-700 text-sm"
+                                        >
+                                            <option value="">اختر المستلم...</option>
+                                            {advanceType === 'STAFF'
+                                                ? staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)
+                                                : teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)
+                                            }
+                                        </select>
+                                    </div>
+                                    <p className="text-[10px] text-najmOrange font-bold text-center italic mt-2">سيتم خصم هذا المبلغ تلقائياً من الأجرة</p>
+                                </div>
+                            )}
+
                             <div className="space-y-2">
                                 <label className="text-[11px] font-black text-gray-400 uppercase tracking-widest px-1">تاريخ العملية</label>
                                 <input
@@ -420,19 +479,6 @@ const CashManagement: React.FC = () => {
                                 />
                             </div>
 
-                            {showModal.type === 'OUT' && (
-                                <div className="flex items-center gap-3 p-4 bg-najmOrange/5 border border-najmOrange/10 rounded-2xl">
-                                    <input
-                                        type="checkbox"
-                                        id="is_advance"
-                                        checked={newTransaction.is_advance}
-                                        onChange={e => setNewTransaction({ ...newTransaction, is_advance: e.target.checked })}
-                                        className="w-5 h-5 accent-najmOrange"
-                                    />
-                                    <label htmlFor="is_advance" className="font-black text-sm text-najmOrange cursor-pointer select-none">هل هذه العملية عبارة عن تسبيق؟ (تُخصم من الأجرة)</label>
-                                </div>
-                            )}
-
                             <div className="flex gap-4 pt-4">
                                 <button
                                     type="submit"
@@ -442,7 +488,7 @@ const CashManagement: React.FC = () => {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => { setShowModal({ show: false, type: 'IN' }); setEditingId(null); setNewTransaction({ staff_id: '', teacher_id: '', amount: 0, purpose: '', transaction_date: new Date().toISOString().slice(0, 10), is_advance: false }); }}
+                                    onClick={() => { setShowModal({ show: false, type: 'IN' }); setEditingId(null); setNewTransaction({ staff_id: '', teacher_id: '', recorded_by_id: '', amount: 0, purpose: '', category: '' as any, transaction_date: new Date().toISOString().slice(0, 10), is_advance: false }); }}
                                     className="flex-1 bg-gray-100 text-gray-400 py-4 rounded-[1.25rem] font-black hover:bg-gray-200 transition-all"
                                 >
                                     إلغاء
